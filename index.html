@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Midnight Reef · Rip-Tide</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -44,14 +44,14 @@
       <p>Down / up <b>Q / E</b></p>
       <p>Boost <b>Shift</b></p>
       <p>Adjust speed <b>Scroll</b></p>
-      <p>Views <b>1 – 6</b></p>
+      <p>Views <b>1 – 7</b></p>
       <p>Rotate home <b>Drag</b></p>
       <p>Zoom home <b>Scroll</b></p>
       <p>Reset <b>R</b></p>
       <p>Toggle route <b>T</b></p>
       <p>Hide interface <b>H</b></p>
       <hr />
-      On touchscreens drag to look, use two fingers to move. Tap the minimap to relocate.
+      On touchscreens drag to look, use the stick to move, ▲ ▼ for height and pinch to zoom a model. Tap the minimap to relocate.
     </aside>
     <figure>
       <canvas id="course-map" width="360" height="288" aria-label="Midnight Reef circuit" title="Click to reposition"></canvas>
@@ -60,6 +60,14 @@
       <div id="hint">Drag to look　·　WASD to fly　·　Q / E for height</div>
       <nav aria-label="Camera mode"></nav>
     </footer>
+    <div id="touch">
+      <div id="stick" role="application" aria-label="Move"><i></i></div>
+      <div id="pad">
+        <button data-key="e" aria-label="Up">▲</button>
+        <button data-key="q" aria-label="Down">▼</button>
+        <button data-key="shift" aria-label="Boost">Boost</button>
+      </div>
+    </div>
     <output></output>
     <script type="module" src="/src/main.ts"></script>
   </body>

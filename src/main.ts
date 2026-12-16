@@ -54,14 +54,15 @@ function inspectHome() {
     renderer.render(studio, homeCamera)
   }
 }
-let renderHome: ReturnType<typeof inspectHome> | undefined
+const studios: ((time: number) => void)[] = []
 let homeDistance = 105
 const view = new URLSearchParams(location.search).get('view')
 const boardLoadout = view === 'board'
 const boardView = boardLoadout || view === 'board-stock'
-const armedView = view === 'olive'
-const nearStudio = armedView ? 2.6 : boardView ? 4.4 : view === 'buoy' ? 9 : 32
-const farStudio = boardView || armedView ? 16 : view === 'workshop' ? 280 : 165
+const homeKind = boardView || view === 'workshop' || view === 'buoy' ? view : 'home'
+const kindOf = (i: number) => (i === 6 ? 'olive' : homeKind)
+const zoomRange = (kind: string | null) =>
+  kind === 'olive' ? [2.6, 16] : kind === 'workshop' ? [32, 280] : kind === 'buoy' ? [9, 165] : boardView ? [4.4, 16] : [32, 165]
 
 const length = lapLength
 const mapBounds = new T.Box3().setFromPoints(path.getSpacedPoints(320)).expandByScalar(90)
@@ -101,7 +102,8 @@ get('#help').onclick = () => {
 get('#full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 
-const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView || armedView ? 'Olive-07' : view === 'workshop' ? 'Workshop' : view === 'buoy' ? 'Buoy' : 'Home']
+const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : view === 'workshop' ? 'Workshop' : view === 'buoy' ? 'Buoy' : 'Home', 'Olive-07']
+const touch = matchMedia('(pointer: coarse)').matches
 let mode = 0,
   progress = 0,
   speed = 66,
@@ -139,14 +141,15 @@ const buttons = modes.map((name, i) => {
   return btn
 })
 function select(i: number, reset = true) {
-  if (mode === 5 && i !== 5 && !reset) reset = true
+  if (mode >= 5 && i !== mode && !reset) reset = true
   if (mode === 4 && i === 2 && !reset) {
     rider.distance = progress * length
     rider.offset = 0
   }
   mode = i
-  document.body.classList.toggle('home', i === 5)
-  document.body.classList.toggle('armed-preview', armedView && i === 5)
+  document.body.classList.toggle('home', i >= 5)
+  document.body.classList.toggle('armed-preview', i === 6)
+  document.body.dataset.mode = String(i)
   if (reset) {
     yaw = 0
     if (i === 0) {
@@ -173,38 +176,47 @@ function select(i: number, reset = true) {
       progress = 0
       placeLap()
     }
-    if (i === 5) {
-      if (!renderHome) {
-        if (armedView) {
-          const renderArmed = inspectArmed(renderer, homeCamera)
-          renderHome = (time) => renderArmed(homeDistance, yaw, pitch, time)
-        } else if (boardView) {
-          const renderBoard = inspectOlive07(renderer, homeCamera, boardLoadout)
-          renderHome = (time) => renderBoard(homeDistance, yaw, pitch, time)
-        } else if (view === 'workshop') {
-          const renderWorkshop = inspectWorkshop(renderer, homeCamera)
-          renderHome = (time) => renderWorkshop(homeDistance, yaw, pitch, time)
-        } else if (view === 'buoy') {
-          const renderBuoy = inspectBuoy(renderer, homeCamera)
-          renderHome = (time) => renderBuoy(homeDistance, yaw, pitch, time)
-        } else renderHome = inspectHome()
+    if (i >= 5) {
+      const kind = kindOf(i)
+      if (!studios[i]) {
+        const inspect =
+          kind === 'olive' ? inspectArmed(renderer, homeCamera)
+          : boardView ? inspectOlive07(renderer, homeCamera, boardLoadout)
+          : kind === 'workshop' ? inspectWorkshop(renderer, homeCamera)
+          : kind === 'buoy' ? inspectBuoy(renderer, homeCamera)
+          : undefined
+        studios[i] = inspect ? (time) => inspect(homeDistance, yaw, pitch, time) : inspectHome()
       }
-      homeDistance = armedView ? 7.2 : boardLoadout ? 7.6 : boardView ? 7 : view === 'workshop' ? 128 : view === 'buoy' ? 56 : 105
-      yaw = armedView ? -0.3 : boardLoadout ? 0.58 : boardView ? 0.36 : view === 'workshop' ? 0.38 : view === 'buoy' ? 0.3 : 0.46
-      pitch = armedView ? -0.5 : boardView ? -0.32 : view === 'workshop' ? -0.27 : view === 'buoy' ? -0.3 : -0.045
+      ;[homeDistance, yaw, pitch] = {
+        olive: [7.2, -0.3, -0.5],
+        board: [7.6, 0.58, -0.32],
+        'board-stock': [7, 0.36, -0.32],
+        workshop: [128, 0.38, -0.27],
+        buoy: [56, 0.3, -0.3],
+        home: [105, 0.46, -0.045],
+      }[kind as 'home']
     }
   }
   buttons.forEach((btn, k) => btn.setAttribute('aria-pressed', String(k === mode)))
-  get('#hint').textContent = [
+  get('#hint').textContent = (touch ? [
+    'Drag to look　·　Stick to fly',
+    'Tap the minimap to fly there',
+    'Drag to steer　·　Stick to ride',
+    'Stick to swim　·　▲ to surface',
+    'Drag or use the stick to ride',
+    'Drag to rotate　·　Pinch to zoom',
+    'Drag to rotate　·　Pinch to zoom',
+  ] : [
     'Drag to look　·　WASD to fly　·　Q / E for height',
     'Click the minimap to fly to a location',
     'Drag to steer　·　WASD to ride',
     'WASD to swim　·　E to surface',
     'Preview lap　·　Move or drag to ride',
     'Drag to rotate　·　Scroll to zoom',
-  ][mode]
+    'Drag to rotate　·　Scroll to zoom',
+  ])[mode]
 }
-select(boardView || armedView || view === 'home' || view === 'workshop' || view === 'buoy' ? 5 : 0)
+select(view === 'olive' ? 6 : boardView || view === 'home' || view === 'workshop' || view === 'buoy' ? 5 : 0)
 if (view === 'harbour' && homes.sites.length) {
   const angle = 1.01
   pos
@@ -226,7 +238,7 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
   const k = e.key.toLowerCase()
   keys.add(k)
-  if ('123456'.includes(k) && k.length === 1) select(+k - 1)
+  if ('1234567'.includes(k) && k.length === 1) select(+k - 1)
   if (k === 'r') select(0)
   if (k === 't') route.click()
   if (k === 'f') get('#full').click()
@@ -236,9 +248,54 @@ window.addEventListener('keydown', (e) => {
 })
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()))
 const pointers = new Map<number, [number, number]>()
+const stick = { x: 0, y: 0 }
+const stickBase = get('#stick')
+const knob = get('#stick i')
+let stickId: number | undefined
+function releaseStick() {
+  stickId = undefined
+  stick.x = stick.y = 0
+  knob.style.transform = ''
+}
+function steer(e: PointerEvent) {
+  if (e.pointerId !== stickId) return
+  const rect = stickBase.getBoundingClientRect()
+  const reach = rect.width / 2
+  let x = (e.clientX - rect.left) / reach - 1,
+    y = (e.clientY - rect.top) / reach - 1
+  const far = Math.max(1, Math.hypot(x, y))
+  x /= far
+  y /= far
+  knob.style.transform = `translate(${x * reach * 0.6}px, ${y * reach * 0.6}px)`
+  const dead = Math.hypot(x, y) < 0.12
+  stick.x = dead ? 0 : x
+  stick.y = dead ? 0 : y
+}
+stickBase.onpointerdown = (e) => {
+  if (stickId !== undefined) return
+  help.hidden = true
+  stickId = e.pointerId
+  stickBase.setPointerCapture(e.pointerId)
+  steer(e)
+}
+stickBase.onpointermove = steer
+stickBase.onlostpointercapture = (e) => {
+  if (e.pointerId === stickId) releaseStick()
+}
+document.querySelectorAll<HTMLButtonElement>('#pad button').forEach((btn) => {
+  const key = btn.dataset.key!
+  btn.onpointerdown = (e) => {
+    btn.setPointerCapture(e.pointerId)
+    keys.add(key)
+  }
+  btn.onlostpointercapture = () => keys.delete(key)
+  btn.oncontextmenu = (e) => e.preventDefault()
+})
+if (!document.fullscreenEnabled) get('#full').hidden = true
 window.addEventListener('blur', () => {
   keys.clear()
   pointers.clear()
+  releaseStick()
 })
 canvas.onpointerdown = (e) => {
   help.hidden = true
@@ -251,27 +308,28 @@ canvas.onlostpointercapture = (e) => {
 canvas.onpointermove = (e) => {
   const last = pointers.get(e.pointerId)
   if (!last) return
-  if (mode === 5 && pointers.size === 2) {
+  if (mode >= 5 && pointers.size === 2) {
     const other = [...pointers.values()].find((point) => point !== last)!
     const before = Math.hypot(last[0] - other[0], last[1] - other[1])
     const after = Math.hypot(e.clientX - other[0], e.clientY - other[1])
-    if (after > 0) homeDistance = T.MathUtils.clamp((homeDistance * before) / after, nearStudio, Math.min(farStudio, 165))
+    if (after > 0) homeDistance = T.MathUtils.clamp((homeDistance * before) / after, zoomRange(kindOf(mode))[0], Math.min(zoomRange(kindOf(mode))[1], 165))
     pointers.set(e.pointerId, [e.clientX, e.clientY])
     return
   }
   if (mode === 4) select(2, false)
   if (mode === 1) select(0, false)
-  yaw -= (e.clientX - last[0]) * (mode === 5 ? 0.009 : 0.004)
+  yaw -= (e.clientX - last[0]) * (mode >= 5 ? 0.009 : 0.004)
   pitch = T.MathUtils.clamp(
     pitch - (e.clientY - last[1]) * 0.004,
     -Math.PI / 2,
-    mode === 5 ? 0.085 : Math.PI / 2,
+    mode >= 5 ? 0.085 : Math.PI / 2,
   )
   pointers.set(e.pointerId, [e.clientX, e.clientY])
 }
 canvas.onwheel = (e) => {
-  if (mode === 5) {
-    homeDistance = T.MathUtils.clamp(homeDistance * Math.exp(e.deltaY * 0.0015), nearStudio, farStudio)
+  if (mode >= 5) {
+    const [near, far] = zoomRange(kindOf(mode))
+    homeDistance = T.MathUtils.clamp(homeDistance * Math.exp(e.deltaY * 0.0015), near, far)
     return
   }
   speed = T.MathUtils.clamp(speed * Math.exp(-e.deltaY * 0.0015), 4, 350)
@@ -318,12 +376,12 @@ function frame(now: number) {
   const time = now / 1000
   const dt = Math.min(0.075, (now - last) / 1000)
   last = now
-  if (mode === 5) {
-    renderHome!(time)
+  if (mode >= 5) {
+    studios[mode](time)
     return
   }
-  const forward = axis('w', 's') + Number(pointers.size > 1),
-    right = axis('d', 'a'),
+  const forward = axis('w', 's') + Number(pointers.size > 1) - stick.y,
+    right = axis('d', 'a') + stick.x,
     up = axis('e', 'q')
   if ((forward || right) && mode === 4) select(2, false)
   if ((forward || right || up) && mode === 1) select(0, false)
