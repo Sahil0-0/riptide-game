@@ -8,6 +8,8 @@ import { createWaterFX } from './water-lab/water-fx'
 
 const clearance = 0.42
 
+const comicToon = toon.replace('smoothstep(.965,.98,d)', '0.')
+
 type V3 = [number, number, number]
 
 function part(
@@ -103,7 +105,7 @@ function bodyMaterial(shared: Shared) {
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader: `
-      ${toon.replace('smoothstep(.965,.98,d)', '0.').replace('step(0.,n.x)', 'smoothstep(-.2,.2,n.x)')}
+      ${comicToon}
       uniform float lamp, jet;
       uniform sampler2D scratches;
       varying vec3 vN, vP, vO, vON, vC; varying float vGlow;
@@ -153,11 +155,38 @@ function inkMaterial(shared: Shared) {
   })
 }
 
+function fringeMaterial(shared: Shared, color: string, x: number, y: number) {
+  return new T.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { ...shared, ink: { value: new T.Color(color).convertLinearToSRGB() }, shift: { value: new T.Vector2(x, y) } },
+    vertexShader: `
+      uniform float px; uniform vec2 shift;
+      ${stroke}
+      void main(){
+        gl_Position=inked(modelViewMatrix*vec4(position,1.),normalMatrix*normal);
+        gl_Position.xy+=shift*px*2./res*gl_Position.w;
+      }`,
+    fragmentShader: `uniform vec3 ink; void main(){ gl_FragColor=vec4(ink,1.); }`,
+  })
+}
+
 function buildBoard(shared: Shared) {
   const { body, shell } = finish(boardParts())
   const meshes = [new T.Mesh(body, bodyMaterial(shared)), new T.Mesh(shell, inkMaterial(shared))]
-  for (const mesh of meshes) mesh.layers.enable(7)
-  return new T.Group().add(...meshes)
+  for (const mesh of meshes) {
+    mesh.layers.enable(7)
+    mesh.renderOrder = 11
+    mesh.material.transparent = true
+  }
+  const fringes = ([['#20e4ff', 7, 3], ['#5b2fff', 4, 2], ['#a8b8ff', -4, -2]] as const).map(([color, x, y], i) => {
+    const mesh = new T.Mesh(shell, fringeMaterial(shared, color, x, y))
+    mesh.renderOrder = 8 + i
+    mesh.frustumCulled = false
+    return mesh
+  })
+  return new T.Group().add(...fringes, ...meshes)
 }
 
 function controls(onFlip: () => boolean, onJets: () => boolean) {

@@ -114,13 +114,13 @@ export const toon = `
     return 1.-smoothstep(rad-.1,rad+.1,length(fract(mat2(.939,-.343,.343,.939)*p)-.5));
   }
   float halftone(float shade, vec2 p, float mpp){
-    float cell=.05;
-    float lvl=max(0.,log2(cell/(3.6*px*mpp)));
+    float cell=.19;
+    float lvl=max(0.,log2(cell/(12.*px*mpp)));
     float fine=cell/exp2(floor(lvl));
     float rad=sqrt(smoothstep(.22,1.,shade))*.5;
     float dots=mix(dotsAt(p/fine,rad),dotsAt(p/(fine*.5),rad),fract(lvl));
     float visible=smoothstep(1.6,3.,cell/(px*mpp));
-    return mix(3.1416*rad*rad,dots,visible)*step(.04,rad)*mix(.38,.62,visible);
+    return mix(3.1416*rad*rad,dots,visible)*step(.04,rad)*mix(.5,.82,visible);
   }
   vec3 cel(vec3 b, vec3 n, vec3 toEye, vec2 p, float mpp){
     float d=dot(n,normalize(vec3(-.55,.75,.6)));
@@ -129,8 +129,8 @@ export const toon = `
     c=mix(c,c*1.12+vec3(.10,.09,0.),smoothstep(.82,.93,d));
     c=mix(c,vec3(1.,.96,.86),smoothstep(.965,.98,d));
     float rim=pow(1.-max(dot(n,toEye),0.),3.);
-    c=mix(c,vec3(1.,.82,.55),smoothstep(.45,.75,rim)*.25*step(0.,n.x));
-    return mix(c,vec3(.10,.04,.22),halftone(clamp(.78-d*.95,0.,1.),p,mpp));
+    c=mix(c,vec3(1.,.82,.55),smoothstep(.45,.75,rim)*.25*smoothstep(-.2,.2,n.x));
+    return mix(c,vec3(.33,.02,.27),halftone(clamp(.78-d*.95,0.,1.),p,mpp));
   }
 `
 
@@ -144,7 +144,7 @@ export const stroke = `
     vec2 dir=(projectionMatrix*vec4(viewNormal,0.)).xy*res;
     float len=length(dir);
     float perMetre=projectionMatrix[1][1]*res.y*.5/max(-mvPosition.z,.1);
-    float width=clamp(.04*perMetre,.55*px,1.25*px);
+    float width=clamp(.09*perMetre,.6*px,3.1*px);
     if(len>1e-6) clip.xy+=dir/len*width*2./res*clip.w;
     return clip;
   }
@@ -190,7 +190,7 @@ function bodyMaterial(fx: FX, shared: Shared, under: boolean) {
       }
       void main(){
         float mpp=length(fwidth(vO))*.6;
-        vec3 face=abs(vON);
+        vec3 face=abs(vON)+vec3(.003,.006,0.);
         vec2 flatP=face.x>face.y&&face.x>face.z?vO.zy:face.y>face.z?vO.xz:vO.xy;
         float above=vW.y-waterAt(vW.xz);
         #ifdef UNDER
@@ -244,6 +244,9 @@ function hullMaterial(shared: Shared, fx: FX) {
   return new T.ShaderMaterial({
     fog: true,
     side: T.BackSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 4,
     uniforms: withFog({
       ...fx.uniforms, ...shared,
     }),
@@ -266,6 +269,44 @@ function hullMaterial(shared: Shared, fx: FX) {
       void main(){
         if(vW.y<waterAt(vW.xz)) discard;
         gl_FragColor=vec4(.02,.015,.03,1.);
+        #include <fog_fragment>
+      }`,
+  })
+}
+
+const fringes = [['#7af0ff', 7, 3, 1.9], ['#1d5cff', 4, 2, 1.7], ['#bfe4ff', -4, -2, 1.5]] as const
+
+function fringeMaterial(shared: Shared, fx: FX, [color, x, y, back]: (typeof fringes)[number]) {
+  return new T.ShaderMaterial({
+    fog: true,
+    uniforms: withFog({
+      ...fx.uniforms, ...shared,
+      ink: { value: new T.Color(color).convertLinearToSRGB() },
+      shift: { value: new T.Vector3(x, y, back) },
+    }),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      uniform float px; uniform vec3 shift;
+      ${stroke}
+      varying vec3 vW;
+      void main(){
+        mat4 place=modelMatrix*instanceMatrix;
+        vec4 mvPosition=viewMatrix*place*vec4(position,1.);
+        vW=(place*vec4(position,1.)).xyz;
+        float near=clamp(.09*projectionMatrix[1][1]*res.y*.5/max(-mvPosition.z,.1)/(3.1*px),0.,1.);
+        vec4 behind=vec4(mvPosition.xyz*(1.+shift.z/max(-mvPosition.z,.1)),1.);
+        gl_Position=inked(behind,mat3(viewMatrix)*mat3(place)*normal);
+        gl_Position.xy+=shift.xy*near*near*px*2./res*gl_Position.w;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      ${fx.glsl}
+      uniform vec3 ink;
+      varying vec3 vW;
+      void main(){
+        if(vW.y<waterAt(vW.xz)) discard;
+        gl_FragColor=vec4(ink,1.);
         #include <fog_fragment>
       }`,
   })
@@ -383,6 +424,7 @@ export function createBuoyLine(
   const bodyMat = bodyMaterial(fx, shared, false)
   const underMat = bodyMaterial(fx, shared, true)
   const inkMat = hullMaterial(shared, fx)
+  const fringeMats = fringes.map((fringe) => fringeMaterial(shared, fx, fringe))
   const glowMat = glowMaterial(shared)
   const ropeMat = ropeMaterial(shared, fx, false)
   const ropeInk = ropeMaterial(shared, fx, true)
@@ -421,6 +463,7 @@ export function createBuoyLine(
       bounds.radius += 9
       const layers: [T.BufferGeometry, T.Material][] = [
         [body, bodyMat], [shell, inkMat], [glowQuad, glowMat], [body, underMat],
+        ...fringeMats.map((material): [T.BufferGeometry, T.Material] => [shell, material]),
       ]
       const meshes = layers.map(([geometry, material]) => {
         const mesh = new T.InstancedMesh(geometry, material, buoys.length)
