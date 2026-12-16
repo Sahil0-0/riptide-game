@@ -3,6 +3,13 @@ import { rippleEnvelope, surfaceHeight, swellShader, waves } from './swell.ts'
 import type { addHomes } from './floating-home.ts'
 
 export const horizonHex = 0x121d49
+const comic = { value: true }
+if (typeof window !== 'undefined') {
+  comic.value = new URLSearchParams(location.search).get('ocean') !== 'classic'
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'c' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) comic.value = !comic.value
+  })
+}
 const horizonGlsl = 'vec3(' + [0x12, 0x1d, 0x49].map((n) => (n / 255).toFixed(3)).join(',') + ')'
 const ripples = [
   rippleEnvelope(7.0, -2.93, 0.145, 0.42),
@@ -12,6 +19,49 @@ const ripples = [
   rippleEnvelope(3.5, 2.33, 0.040, 0.39),
   rippleEnvelope(2.4, -0.46, 0.018, 0.23),
 ]
+
+const shoreSize = 2048
+function shoreField(terrain: T.BufferGeometry) {
+  const cell = 2400 / shoreSize
+  const far = 200 / cell
+  const grid = new Float32Array(shoreSize * shoreSize).fill(far)
+  const position = terrain.attributes.position
+  const corners = [new T.Vector3(), new T.Vector3(), new T.Vector3()]
+  const height = 0.15
+  for (let i = 0; i < position.count; i += 3) {
+    corners.forEach((corner, j) => corner.fromBufferAttribute(position, i + j))
+    const hits: T.Vector3[] = []
+    for (let j = 0; j < 3; j++) {
+      const a = corners[j], b = corners[(j + 1) % 3]
+      if ((a.y < height) !== (b.y < height)) hits.push(a.clone().lerp(b, (height - a.y) / (b.y - a.y)))
+    }
+    if (hits.length !== 2) continue
+    const [a, b] = hits
+    const steps = Math.ceil((2 * a.distanceTo(b)) / cell) + 1
+    for (let k = 0; k <= steps; k++) {
+      const x = Math.floor((a.x + (b.x - a.x) * k / steps) / cell + shoreSize / 2)
+      const z = Math.floor((a.z + (b.z - a.z) * k / steps) / cell + shoreSize / 2)
+      if (x >= 0 && z >= 0 && x < shoreSize && z < shoreSize) grid[z * shoreSize + x] = 0
+    }
+  }
+  const n = shoreSize
+  for (let z = 1; z < n; z++)
+    for (let x = 1; x < n - 1; x++) {
+      const i = z * n + x
+      grid[i] = Math.min(grid[i], grid[i - 1] + 1, grid[i - n] + 1, grid[i - n - 1] + 1.414, grid[i - n + 1] + 1.414)
+    }
+  for (let z = n - 2; z >= 0; z--)
+    for (let x = n - 2; x > 0; x--) {
+      const i = z * n + x
+      grid[i] = Math.min(grid[i], grid[i + 1] + 1, grid[i + n] + 1, grid[i + n + 1] + 1.414, grid[i + n - 1] + 1.414)
+    }
+  const data = new Uint16Array(grid.length)
+  for (let i = 0; i < grid.length; i++) data[i] = T.DataUtils.toHalfFloat(grid[i] * cell)
+  const texture = new T.DataTexture(data, n, n, T.RedFormat, T.HalfFloatType)
+  texture.minFilter = texture.magFilter = T.LinearFilter
+  texture.needsUpdate = true
+  return texture
+}
 
 export const islands = [
   [-510, 110, 270, 300, 115],
@@ -46,6 +96,12 @@ function waveGrid() {
 export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, renderer: T.WebGLRenderer, inkStudy = false, studio = homes.sites.length === 1) {
   const time = { value: 0 }
   const underwater = { value: false }
+  const px = { value: 1 }
+  const open = new T.DataTexture(new Uint16Array([T.DataUtils.toHalfFloat(200)]), 1, 1, T.RedFormat, T.HalfFloatType)
+  open.needsUpdate = true
+  const shore = { value: open }
+  const sources = { value: Array.from({ length: 12 }, () => new T.Vector4()) }
+  const terrain = (homes as { terrain?: T.BufferGeometry }).terrain
   const reflection = new T.WebGLRenderTarget(512, 512)
   const mirror = new T.PerspectiveCamera()
   mirror.layers.set(1)
@@ -116,6 +172,9 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
       uniforms: {
         time,
         underwater,
+        px,
+        shore,
+        sources,
         reflectionStrength,
         depths: { value: depths },
         reflected: { value: reflection.texture },
@@ -181,6 +240,11 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
       uniform sampler2D reflected;
       uniform float reflectionStrength;
       uniform bool underwater;
+      #ifdef COMIC
+      uniform float px;
+      uniform sampler2D shore;
+      uniform vec4 sources[12];
+      #endif
       uniform float time;
       uniform vec4 swell[WAVE_COUNT], ripples[RIPPLE_COUNT];
       const vec3 horizon=${horizonGlsl};
@@ -212,9 +276,9 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
       vec3 curvature(vec2 k,float height){
         return -height*vec3(k.x*k.x,k.y*k.y,k.x*k.y);
       }
-      vec2 focusedLight(vec3 hessian,float reach){
+      vec2 focusedLight(vec3 hessian,float reach,out float area){
         vec3 jacobian=vec3(1.,1.,0.)+reach*hessian;
-        float area=jacobian.x*jacobian.y-jacobian.z*jacobian.z;
+        area=jacobian.x*jacobian.y-jacobian.z*jacobian.z;
         float pixel=max(fwidth(area),.001);
         float visible=1.-smoothstep(.13,.65,pixel);
         float fold=abs(area);
@@ -222,7 +286,7 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
         float shoulder=1.-smoothstep(.065,.30+pixel*.24,fold);
         return vec2(core,shoulder)*visible;
       }
-      vec3 waveLight(vec2 p,float shallow,out vec2 grad){
+      vec3 waveLight(vec2 p,float shallow,out vec2 grad,out float area){
         vec2 dx=dFdx(p), dy=dFdy(p);
         vec2 drift=vec2(0.);
         vec3 swells=vec3(0.), chop=vec3(0.);
@@ -245,9 +309,69 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
           chop+=curvature(w.xy,height);
           grad+=w.z*waveVisibility(w.xy,dx,dy)*w.xy*cos(phase);
         }
-        vec2 veins=focusedLight(chop+swells*.36,mix(6.6,8.1,shallow));
+        vec2 veins=focusedLight(chop+swells*.36,mix(6.6,8.1,shallow),area);
         return vec3(veins,wavePlane);
       }
+      #ifdef COMIC
+      float veinArea(vec2 p,float shallow,vec3 extra){
+        vec2 dx=dFdx(p), dy=dFdy(p);
+        vec2 drift=vec2(0.);
+        vec3 swells=vec3(0.), chop=extra;
+        for(int j=0;j<WAVE_COUNT;j++){
+          vec4 w=swell[j];
+          float phase=dot(w.xy,p)-w.w*time;
+          float amplitude=w.z*waveVisibility(w.xy,dx,dy);
+          swells+=curvature(w.xy,amplitude*sin(phase));
+          drift-=normalize(w.xy)*amplitude*cos(phase)*.85;
+        }
+        for(int j=0;j<RIPPLE_COUNT;j++){
+          vec4 w=ripples[j];
+          float phase=dot(w.xy,p+drift*.43)-w.w*time;
+          chop+=curvature(w.xy,w.z*sin(phase)*waveVisibility(w.xy,dx,dy));
+        }
+        float area;
+        focusedLight(chop+swells*.36,mix(6.6,8.1,shallow),area);
+        return area;
+      }
+      float shoreAt(vec2 p){return texture2D(shore,p/2400.+.5).r;}
+      vec4 obstacles(vec2 p){
+        float gap=shoreAt(p);
+        float close=exp(-gap/15.);
+        vec2 away=vec2(shoreAt(p+vec2(1.5,0.))-shoreAt(p-vec2(1.5,0.)),shoreAt(p+vec2(0.,1.5))-shoreAt(p-vec2(0.,1.5)));
+        for(int i=0;i<12;i++){
+          vec4 o=sources[i];
+          vec2 r=p-o.xy;
+          float g=max(0.,length(r)-o.z);
+          float q=exp(-g/(1.+1.25*o.z))*o.w;
+          if(q>close){close=q;gap=g*2.2;away=r;}
+        }
+        float home=exp(-max(0.,contact.x)/6.);
+        if(home>close){close=home;gap=contact.x;}
+        return vec4(close,gap,away/max(length(away),1e-4));
+      }
+      const vec3 inkLine=vec3(.02,.015,.03);
+      float dotGrid(vec2 p,float radius,float soft){
+        return 1.-smoothstep(radius-soft,radius+soft,length(fract(mat2(.939,-.343,.343,.939)*p)-.5));
+      }
+      float printDots(vec2 p,float amount){
+        float a=length(dFdx(p)), b=length(dFdy(p));
+        float m=max(sqrt(a*b),1e-6);
+        float lvl=log2(12.*px*m);
+        float cell=exp2(floor(lvl));
+        float radius=sqrt(clamp(amount,0.,1.))*.56;
+        float soft=clamp(.6/(12.*px),.04,.2);
+        float dots=mix(dotGrid(p/cell,radius,soft),dotGrid(p/(cell*2.),radius,soft),fract(lvl));
+        float flattened=smoothstep(5.,14.,max(a,b)/max(min(a,b),1e-6));
+        return mix(dots,min(1.,3.1416*radius*radius),flattened)*step(.04,radius);
+      }
+      float inside(float value,float edge){
+        return clamp(.5-(value-edge)/max(fwidth(value),1e-6),0.,1.);
+      }
+      float outlineOf(float value,float edge,float width){
+        float d=(value-edge)/max(fwidth(value),1e-6);
+        return clamp(d+.5,0.,1.)*clamp(width+.5-d,0.,1.);
+      }
+      #endif
       void main(){
         vec2 p=world.xz;
         vec3 v=normalize(world-cameraPosition);
@@ -260,21 +384,15 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
         float seabed=texture2D(depths,p/2400.+.5).r*255.-32.;
         float shallow=1.-smoothstep(3.,106.,seabed);
         vec2 grad;
-        vec3 light=waveLight(p,shallow,grad);
+        float area;
+        vec3 light=waveLight(p,shallow,grad,area);
         float wave=.48+light.z*.55+dot(slope,vec2(.40,-.29))+(a-.5)*.18;
         float d=seabed+wave*15.;
-        float lit1=threshold(.43,wave), lit2=threshold(.64,wave);
-        vec3 col=mix(vec3(.015,.035,.093),vec3(.028,.091,.188),lit1);
-        col=mix(col,vec3(.044,.16,.26),lit2*.7);
-        col=mix(col,vec3(.03,.177,.23),shallow*(.12+lit1*.22));
+        vec3 col;
         float bank=1.-smoothstep(4.,68.,max(0.,seabed));
         float upstream=texture2D(depths,(p+vec2(-12.,85.))/2400.+.5).r*255.-32.;
         float bankShadow=max(bank*.68,(1.-smoothstep(-5.,22.,upstream))*.8);
-        col=mix(col,vec3(.006,.012,.045),bankShadow*.84);
         float lightStrength=(.46+.28*shallow)*(1.-bankShadow*.42)*(1.-smoothstep(75.,260.,length(world-cameraPosition)));
-        col=mix(col,vec3(.032,.26,.34),light.y*lightStrength*.84);
-        col=mix(col,vec3(.17,.70,.75),light.x*lightStrength);
-        col=mix(col,vec3(.76,.96,.91),light.x*lightStrength*threshold(.55,wave)*.58);
         vec3 toMoon=normalize(vec3(.14,.207,-1.));
         vec3 facet=normalize(vec3(-grad.x,1.,-grad.y));
         float miss=1.-dot(facet,normalize(toMoon-v));
@@ -282,11 +400,68 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
         float glint=1.-smoothstep(.0016,.0034+soften,miss);
         float bloom=1.-smoothstep(.0034,.0095+soften,miss);
         float moonFade=(1.-bankShadow)*(1.-smoothstep(150.,700.,dist));
-        vec3 moonlight=vec3(1.,.93,.7);
-        col=mix(col,moonlight,bloom*(.08+.3*light.y+.3*light.x)*moonFade);
-        col=mix(col,vec3(1.,.97,.82),glint*(.55+.45*max(light.x,light.y))*moonFade);
         float foam=(1.-threshold(1.8,abs(d-3.)))*threshold(.59,wave);
-        col=mix(col,vec3(.14,.72,.78),foam*.65);
+        #ifndef COMIC
+          float lit1=threshold(.43,wave), lit2=threshold(.64,wave);
+          col=mix(vec3(.015,.035,.093),vec3(.028,.091,.188),lit1);
+          col=mix(col,vec3(.044,.16,.26),lit2*.7);
+          col=mix(col,vec3(.03,.177,.23),shallow*(.12+lit1*.22));
+          col=mix(col,vec3(.006,.012,.045),bankShadow*.84);
+          col=mix(col,vec3(.032,.26,.34),light.y*lightStrength*.84);
+          col=mix(col,vec3(.17,.70,.75),light.x*lightStrength);
+          col=mix(col,vec3(.76,.96,.91),light.x*lightStrength*threshold(.55,wave)*.58);
+          vec3 moonlight=vec3(1.,.93,.7);
+          col=mix(col,moonlight,bloom*(.08+.3*light.y+.3*light.x)*moonFade);
+          col=mix(col,vec3(1.,.97,.82),glint*(.55+.45*max(light.x,light.y))*moonFade);
+          col=mix(col,vec3(.14,.72,.78),foam*.65);
+        #else
+          float near=1.-smoothstep(18.,210.,length(world-cameraPosition));
+          float weight=mix(.6,2.6,near)*px;
+          vec3 waterInk=vec3(.008,.035,.115);
+          float lit1=inside(-wave,-.43), lit2=inside(-wave,-.60);
+          col=mix(vec3(.014,.038,.125),vec3(.022,.115,.285),lit1);
+          col=mix(col,vec3(.032,.215,.420),lit2);
+          col=mix(col,vec3(.030,.270,.420),shallow*(.16+lit1*.30));
+          float shade=(1.-smoothstep(.16,.50,wave))*.55+bankShadow*.55;
+          col=mix(col,vec3(.008,.014,.060),bankShadow*.72);
+          col=mix(col,vec3(.17,.025,.27),printDots(p,shade)*mix(.28,.50,near));
+          col=mix(col,waterInk,outlineOf(-wave,-.60,weight*.7)*near*.5);
+          vec4 touch=obstacles(p);
+          float close=touch.x*(.78+.44*a);
+          vec2 n=touch.zw;
+          float phase=2.5*touch.y-2.2*time+light.z*5.;
+          float surge=sin(phase);
+          vec3 rebound=-.11*touch.x*surge*vec3(n.x*n.x,n.y*n.y,n.x*n.y);
+          float reachFade=(1.-bankShadow*.3);
+          float openFold=abs(veinArea(p*.36,shallow,vec3(0.)));
+          float openClear=1.-smoothstep(.13,.65,max(fwidth(openFold),.001));
+          float openInk=openClear*(1.-smoothstep(.08,.38,close))*smoothstep(.40,.68,a)*(1.-smoothstep(110.,380.,length(world-cameraPosition)));
+          col=mix(col,vec3(.045,.285,.450),inside(openFold,.050)*openInk*.55);
+          float midFold=abs(area);
+          float midInk=(1.-smoothstep(.13,.65,max(fwidth(area),.001)))*min(1.,lightStrength*2.1)*smoothstep(.10,.30,close)*(1.-smoothstep(.42,.70,close));
+          float midWidth=.052*(.62+.76*c);
+          col=mix(col,waterInk,outlineOf(midFold,midWidth,weight*.55)*midInk*near*.45);
+          col=mix(col,vec3(.075,.50,.66),inside(midFold,midWidth)*midInk*.72);
+          float nearArea=veinArea(p*2.3,shallow,rebound);
+          float fold=abs(nearArea);
+          float ax=dFdx(nearArea), ay=dFdy(nearArea);
+          vec2 slip=vec2(2.5,1.3)*px*near;
+          float blueFold=abs(nearArea-ax*slip.x-ay*slip.y);
+          float width=.125*(.72+.56*c)*(1.+.34*surge);
+          float clear=1.-smoothstep(.34,1.25,max(fwidth(nearArea),.001));
+          float jam=smoothstep(.24,.54,close)*reachFade*(1.-smoothstep(150.,460.,length(world-cameraPosition)));
+          float ink=clear*jam;
+          col=mix(col,vec3(.035,.40,.58),printDots(p,jam*(.16+.12*surge))*.32);
+          col=mix(col,vec3(.07,.27,.78),inside(blueFold,width)*ink*.70);
+          col=mix(col,waterInk,outlineOf(fold,width,weight*.5)*ink*near*.55);
+          col=mix(col,vec3(.19,.82,.91),inside(fold,width)*ink);
+          col=mix(col,vec3(.58,.95,.97),inside(fold,width*.42)*ink*(.6+.4*surge)*.9);
+          float halo=1.-smoothstep(.0028,.0125+soften,miss);
+          col=mix(col,vec3(.92,.82,.56),printDots(p,halo*.8)*moonFade*.55);
+          col=mix(col,vec3(.96,.91,.70),inside(miss,.0024*(.55+.9*c))*(.62+.25*max(light.x,light.y))*moonFade);
+          col=mix(col,waterInk,outlineOf(-foam,-.5,weight*.7)*near*.6);
+          col=mix(col,vec3(.48,.88,.93),inside(-foam,-.5)*.75);
+        #endif
         float opacity=mix(.99,.86,shallow);
         if(!underwater){
           float gap=max(0.,contact.x);
@@ -327,6 +502,17 @@ export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, render
     water.position.set(Math.round(origin.x / 0.9) * 0.9, 0, Math.round(origin.z / 0.9) * 0.9)
     sky.position.copy(camera.position)
     time.value = elapsed
+    px.value = renderer.getPixelRatio()
+    const defines = water.material.defines
+    if ('COMIC' in defines !== comic.value) {
+      if (comic.value) defines.COMIC = ''
+      else delete defines.COMIC
+      water.material.needsUpdate = true
+    }
+    if (comic.value && terrain && shore.value === open) shore.value = shoreField(terrain)
+    const touching = [...((scene.userData.waterSources ?? []) as T.Vector4[])]
+      .sort((m, k) => (m.x - eye.x) ** 2 + (m.y - eye.z) ** 2 - (k.x - eye.x) ** 2 - (k.y - eye.z) ** 2)
+    sources.value.forEach((slot, i) => (touching[i] ? slot.copy(touching[i]) : slot.set(0, 0, 0, 0)))
     underwater.value = eye.y < surfaceHeight(eye.x, eye.z, elapsed)
     const fog = scene.fog as T.Fog
     fog.color.set(underwater.value ? 0x036688 : horizonHex)

@@ -255,6 +255,7 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     board.rotation.set(flipT * -2.35, 0, Math.atan2(tail - nose, liftDucts[1] - liftDucts[0]) * (1 - flipT))
     proxy.position.copy(board.position)
     proxy.quaternion.copy(board.quaternion)
+    scene.userData.waterSources = [new T.Vector4(board.position.x, board.position.z, 1.25, 0.85 * (1 - flipT))]
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.4)
     shared.lamp.value = pulse
     const jetTarget = spooled ? 0.86 + 0.09 * Math.sin(time * 16) : 0

@@ -570,6 +570,8 @@ export function createBuoyLine(
     shared.px.value = renderer.getPixelRatio()
     renderer.getDrawingBufferSize(shared.res.value)
     for (const slot of bodies) slot.glow.strength = slot.buoy ? 0.75 * shared.lamp.value : 0
+    scene.userData.waterSources = bodies.filter((slot) => slot.buoy)
+      .map(({ handle }) => new T.Vector4(handle.object.position.x, handle.object.position.z, 1.7 * size, 1))
     fx.update(dt, t, camera, centre.set(focus.x, 0, focus.z))
     for (const chunk of chunks) {
       if (chunk.center.distanceTo(centre) > chunk.radius + 520 && chunk.meshes[0].userData.placed) continue
