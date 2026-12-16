@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Midnight Reef · Rip-Tide</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="Midnight Reef 3D map"></canvas>
+    <header>
+      <div class="brand">
+        <svg width="46" height="46" viewBox="0 0 48 48" fill="currentColor">
+          <path d="M1 26 18 6h28L29 26H18l9-11h-5L12 26zm0 15 10-12h19l10-12h7L27 41H16l5-6h-5l-5 6z" />
+        </svg>
+        <div>
+          <small>RIP-TIDE　/　MAP INSPECTOR</small>
+          <h1>Midnight Reef</h1>
+        </div>
+      </div>
+      <div class="tools">
+        <button id="route" aria-pressed="true" title="Race route (T)">
+          <svg viewBox="0 0 24 24">
+            <circle cx="5" cy="17" r="3" />
+            <circle cx="19" cy="7" r="3" />
+            <path d="M8 17h8a2.5 2.5 0 0 0 0-5H8a2.5 2.5 0 0 1 0-5h8" /></svg
+          >Route
+        </button>
+        <button id="help" aria-label="Controls" title="Controls (?)">
+          <svg viewBox="0 0 24 24">
+            <rect x="1" y="5" width="22" height="14" rx="3" />
+            <path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8" /></svg
+          ><span>Controls</span>
+        </button>
+        <button id="full" aria-label="Fullscreen" title="Fullscreen (F)">
+          <svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></svg>
+        </button>
+      </div>
+    </header>
+    <aside hidden>
+      <strong>Camera controls</strong>
+      <p>Look around <b>Drag</b></p>
+      <p>Fly <b>W A S D</b></p>
+      <p>Down / up <b>Q / E</b></p>
+      <p>Boost <b>Shift</b></p>
+      <p>Adjust speed <b>Scroll</b></p>
+      <p>Views <b>1 – 6</b></p>
+      <p>Rotate home <b>Drag</b></p>
+      <p>Zoom home <b>Scroll</b></p>
+      <p>Reset <b>R</b></p>
+      <p>Toggle route <b>T</b></p>
+      <p>Hide interface <b>H</b></p>
+      <hr />
+      On touchscreens drag to look, use two fingers to move. Tap the minimap to relocate.
+    </aside>
+    <figure>
+      <canvas id="course-map" width="360" height="288" aria-label="Midnight Reef circuit" title="Click to reposition"></canvas>
+    </figure>
+    <footer>
+      <div id="hint">Drag to look　·　WASD to fly　·　Q / E for height</div>
+      <nav aria-label="Camera mode"></nav>
+    </footer>
+    <output></output>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

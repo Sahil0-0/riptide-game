@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Water physics lab</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #060b20; }
+      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+      #panel { position: fixed; top: 12px; left: 12px; display: grid; gap: 6px; padding: 12px; width: 206px;
+        font: 12px system-ui; color: #dff6ff; background: #08112ccc; border: 1px solid #2b4a7a; border-radius: 10px; }
+      #panel label { display: grid; gap: 3px; }
+      #panel button, #panel select { font: inherit; color: inherit; background: #14264f; border: 1px solid #35609b; border-radius: 6px; padding: 6px; }
+      #panel output { opacity: .75; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <div id="panel">
+      <button data-do="crate">Drop a crate</button>
+      <button data-do="ball">Drop a ball</button>
+      <button data-do="hit">Throw a ball at the buoy</button>
+      <button data-do="up">Pop the crate out of the water</button>
+      <label>Board speed <span id="speedv">0</span><input id="speed" type="range" min="0" max="160" value="70" /></label>
+      <label>Wind <input id="wind" type="range" min="0" max="12" value="0" step="0.5" /></label>
+      <label>Lighting <select id="light"></select></label>
+      <label>Art style <select id="style"></select></label>
+      <label>Quality <select id="quality"></select></label>
+      <label>Camera <select id="cam"><option>orbit</option><option>chase</option><option>waterline</option></select></label>
+      <output></output>
+    </div>
+    <script type="module" src="/src/water-lab/water-lab.ts"></script>
+  </body>
+</html>

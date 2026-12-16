@@ -1,0 +1,301 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    14px -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  color: white;
+  --mint: #77ffdf;
+  --panel: #06122bec;
+}
+body {
+  margin: 0;
+  background: #091742;
+  overflow: hidden;
+  user-select: none;
+}
+#world,
+body:after {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#world:active {
+  cursor: grabbing;
+}
+body:after {
+  content: '';
+  background: linear-gradient(#02092399, transparent 24%, transparent 72%, #010b23ac);
+  pointer-events: none;
+}
+body.home :is(figure, output, #route),
+body:not(.armed-preview) > .olive-controls,
+body.clean > :not(#world),
+body.clean:after {
+  display: none;
+}
+.olive-controls {
+  position: fixed;
+  inset-inline: 10px;
+  bottom: 113px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.olive-controls > button {
+  pointer-events: auto;
+  justify-content: center;
+  padding: 0 10px;
+  height: 35px;
+  font-size: 12px;
+  background: #faf8ef;
+  color: #1b1038;
+  border: 2px solid #1b1038;
+  border-radius: 20px;
+}
+.olive-controls > button:hover {
+  background: #d9ffff;
+  color: #1b1038;
+}
+header,
+figure,
+footer,
+output,
+aside {
+  position: fixed;
+  z-index: 1;
+}
+header,
+.tools,
+.brand,
+button,
+nav {
+  display: flex;
+  align-items: center;
+}
+header {
+  top: 26px;
+  left: 30px;
+  right: 30px;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.brand {
+  gap: 13px;
+  color: var(--mint);
+}
+small {
+  font:
+    700 10px ui-monospace,
+    monospace;
+  letter-spacing: 1.8px;
+}
+h1 {
+  margin: 2px 0 0;
+  font:
+    bold italic 30px/1 Arial,
+    sans-serif;
+  letter-spacing: -1.4px;
+  color: #fff;
+}
+.tools {
+  gap: 8px;
+  pointer-events: auto;
+}
+button,
+nav,
+aside {
+  background: var(--panel);
+  border: 1px solid #b8ddff45;
+  border-radius: 10px;
+  box-shadow: 0 4px 18px #0002;
+}
+button {
+  color: white;
+  cursor: pointer;
+  gap: 8px;
+  padding: 0 13px;
+  height: 40px;
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 600;
+}
+button svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linecap: round;
+}
+button:hover {
+  background: #243a62;
+}
+#route[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: #77ffdf90;
+}
+aside {
+  right: 30px;
+  top: 92px;
+  width: 258px;
+  padding: 20px;
+  color: #becce3;
+  line-height: 1.4;
+  font-size: 13px;
+  z-index: 3;
+  max-height: 70vh;
+  overflow: auto;
+}
+strong {
+  color: white;
+  font-size: 16px;
+}
+p {
+  display: flex;
+  justify-content: space-between;
+  margin: 11px 0;
+}
+b,
+output,
+i {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: var(--mint);
+}
+hr {
+  border: 0;
+  border-top: 1px solid #fff3;
+}
+figure {
+  margin: 0;
+  right: 30px;
+  top: 83px;
+}
+#course-map {
+  display: block;
+  width: 220px;
+  cursor: crosshair;
+}
+output {
+  color: #f0f8ff;
+  text-shadow: 0 1px 4px #000;
+  margin-top: 6px;
+  font-size: 11px;
+}
+footer {
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#hint {
+  font-size: 13px;
+  margin-bottom: 12px;
+  text-shadow:
+    0 1px 5px #010827,
+    0 0 8px #010827;
+}
+nav {
+  padding: 5px;
+  border-radius: 14px;
+  gap: 3px;
+}
+nav button {
+  white-space: nowrap;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 9px;
+  color: #dbe6fa;
+}
+i {
+  color: inherit;
+  opacity: 0.8;
+  border: 1px solid #8ca6c766;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+nav [aria-pressed='true'] {
+  background: var(--mint);
+  color: #051833;
+}
+output {
+  right: 28px;
+  bottom: 28px;
+  white-space: pre;
+  line-height: 1.8;
+  text-align: right;
+}
+@media (max-width: 940px) {
+  nav i,
+  output {
+    display: none;
+  }
+  #course-map {
+    width: 170px;
+  }
+}
+@media (max-width: 740px), (max-height: 460px) {
+  header {
+    left: 12px;
+    right: 12px;
+    top: 14px;
+  }
+  .brand svg,
+  small,
+  .tools span,
+  #hint {
+    display: none;
+  }
+  h1 {
+    font-size: 21px;
+  }
+  footer {
+    bottom: 12px;
+  }
+  figure {
+    right: 12px;
+    top: 60px;
+  }
+  button {
+    height: 36px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .tools {
+    gap: 4px;
+  }
+  nav {
+    gap: 0;
+  }
+  aside {
+    top: 60px;
+    right: 12px;
+  }
+  #course-map {
+    width: 140px;
+  }
+}
+@media (max-width: 740px) and (min-height: 540px) {
+  output {
+    display: block;
+    bottom: 85px;
+    right: 14px;
+  }
+  #hint {
+    display: block;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
