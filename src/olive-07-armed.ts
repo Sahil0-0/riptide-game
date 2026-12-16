@@ -61,10 +61,38 @@ function finish(parts: T.BufferGeometry[]) {
 
 type Shared = { px: T.IUniform<number>; lamp: T.IUniform<number>; jet: T.IUniform<number>; res: T.IUniform<T.Vector2> }
 
+function scratchTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1024
+  const g = canvas.getContext('2d')!
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, 1024, 1024)
+  g.globalCompositeOperation = 'lighter'
+  g.lineCap = 'round'
+  let seed = 7
+  const random = (low: number, high: number) => low + ((seed = seed * 16807 % 2147483647) / 2147483647) * (high - low)
+  for (let i = 0; i < 360; i++) {
+    const x = random(0, 1024), y = random(0, 1024), length = random(28, 125), angle = random(0.6, 2.2)
+    const alpha = random(0.45, 1)
+    g.strokeStyle = random(0, 1) < 0.8 ? `rgba(255,0,0,${alpha})` : `rgba(0,255,0,${alpha})`
+    g.lineWidth = random(1.6, 3.6)
+    for (const dx of [-1024, 0, 1024]) for (const dy of [-1024, 0, 1024]) {
+      g.beginPath()
+      g.moveTo(x + dx, y + dy)
+      g.lineTo(x + dx + Math.cos(angle) * length, y + dy + Math.sin(angle) * length)
+      g.stroke()
+    }
+  }
+  const texture = new T.CanvasTexture(canvas)
+  texture.wrapS = texture.wrapT = T.RepeatWrapping
+  texture.anisotropy = 8
+  return texture
+}
+
 function bodyMaterial(shared: Shared) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
-    uniforms: { ...shared },
+    uniforms: { ...shared, scratches: { value: scratchTexture() } },
     vertexShader: `
       attribute vec3 tint; attribute float glow;
       varying vec3 vN, vP, vO, vON, vC; varying float vGlow;
@@ -77,6 +105,7 @@ function bodyMaterial(shared: Shared) {
     fragmentShader: `
       ${toon.replace('smoothstep(.965,.98,d)', '0.').replace('step(0.,n.x)', 'smoothstep(-.2,.2,n.x)')}
       uniform float lamp, jet;
+      uniform sampler2D scratches;
       varying vec3 vN, vP, vO, vON, vC; varying float vGlow;
       float hash(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
       float noise(vec3 p){
@@ -92,7 +121,10 @@ function bodyMaterial(shared: Shared) {
         if(!gl_FrontFacing) n=-n;
         vec3 toEye=normalize(-vP);
         vec3 b=vC*mix(.82,1.16,noise(vO*vec3(4.,17.,17.)));
-        b=mix(b,b*1.45+.06,.6*step(.8,noise(vO*vec3(7.,32.,32.))));
+        vec3 w=pow(abs(vON),vec3(4.)); w/=w.x+w.y+w.z;
+        vec2 mark=texture2D(scratches,vO.zy*.9).rg*w.x+texture2D(scratches,vO.xz*.9).rg*w.y+texture2D(scratches,vO.xy*.9).rg*w.z;
+        b=mix(b,b*1.5+.1,mark.r*.65);
+        b=mix(b,b*.62,mark.g*.45);
         vec3 c=cel(b,n,toEye,flatP,mpp);
         if(vGlow>1.5){
           c=mix(c,vec3(1.,.55,.17),jet);
