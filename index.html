@@ -37,6 +37,10 @@
         </button>
       </div>
     </header>
+    <div id="props">
+      <select aria-label="Choose a category"></select>
+      <div id="variants" role="group" aria-label="Choose a view"></div>
+    </div>
     <aside hidden>
       <strong>Camera controls</strong>
       <p>Look around <b>Drag</b></p>
@@ -45,8 +49,8 @@
       <p>Boost <b>Shift</b></p>
       <p>Adjust speed <b>Scroll</b></p>
       <p>Views <b>1 – 7</b></p>
-      <p>Rotate home <b>Drag</b></p>
-      <p>Zoom home <b>Scroll</b></p>
+      <p>Rotate model <b>Drag</b></p>
+      <p>Zoom model <b>Scroll</b></p>
       <p>Reset <b>R</b></p>
       <p>Toggle route <b>T</b></p>
       <p>Hide interface <b>H</b></p>
@@ -70,5 +74,6 @@
     </div>
     <output></output>
     <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/catalog.ts"></script>
   </body>
 </html>

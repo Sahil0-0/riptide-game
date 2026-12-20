@@ -66,6 +66,49 @@ body.clean:after {
   background: #d9ffff;
   color: #1b1038;
 }
+#motion {
+  position: fixed;
+  inset-inline: 10px;
+  bottom: 113px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#motion :is(button, select) {
+  pointer-events: auto;
+  justify-content: center;
+  padding: 0 12px;
+  height: 35px;
+  min-width: 64px;
+  font-size: 12px;
+  background: #faf8ef;
+  color: #1b1038;
+  border: 2px solid #1b1038;
+  border-radius: 20px;
+  text-shadow: none;
+  margin: 0;
+}
+#motion :is(button, select):hover {
+  background: #d9ffff;
+}
+#motion button[aria-pressed='false'] {
+  background: #1b1038;
+  color: #faf8ef;
+}
+#motion input {
+  pointer-events: auto;
+  width: min(320px, 40vw);
+  accent-color: #ff3d9a;
+}
+body:not([data-mode='5'], [data-mode='6']) #motion {
+  display: none;
+}
+body[data-mode='6'] #motion {
+  bottom: 160px;
+}
 header,
 figure,
 footer,
@@ -302,6 +345,92 @@ output {
 [hidden] {
   display: none !important;
 }
+#props {
+  position: fixed;
+  z-index: 2;
+  left: 30px;
+  top: 83px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: calc(100vw - 60px);
+}
+#props select {
+  height: 40px;
+  max-width: 210px;
+  padding: 0 10px;
+  color: white;
+  color-scheme: dark;
+  background: var(--panel);
+  border: 1px solid #b8ddff45;
+  border-radius: 10px;
+  font: 600 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  cursor: pointer;
+}
+#variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid #b8ddff45;
+  border-radius: 12px;
+}
+#variants button {
+  height: 32px;
+  padding: 0 11px;
+  white-space: nowrap;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 8px;
+  color: #dbe6fa;
+  font: 600 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  cursor: pointer;
+}
+#variants [aria-pressed='true'] {
+  background: var(--mint);
+  color: #051833;
+}
+@media (max-width: 740px), (max-height: 460px) {
+  #props {
+    left: 12px;
+    top: 56px;
+    max-width: calc(100vw - 24px);
+  }
+  #props select {
+    height: 36px;
+    max-width: 215px;
+  }
+  #variants button {
+    height: 30px;
+    padding: 0 9px;
+  }
+}
+@media (pointer: coarse) {
+  #props {
+    left: calc(12px + env(safe-area-inset-left));
+    top: calc(62px + env(safe-area-inset-top));
+  }
+  #props select {
+    height: 42px;
+    max-width: 215px;
+    font-size: 16px;
+  }
+  #variants button {
+    height: 36px;
+    font-size: 14px;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  #props {
+    top: calc(56px + env(safe-area-inset-top));
+  }
+  #props select {
+    height: 38px;
+  }
+}
 #touch {
   display: none;
 }
@@ -375,6 +504,9 @@ output {
   }
   .olive-controls {
     bottom: calc(132px + env(safe-area-inset-bottom));
+  }
+  body[data-mode='6'] #motion {
+    bottom: calc(180px + env(safe-area-inset-bottom));
   }
   .olive-controls > button {
     height: 40px;
@@ -478,4 +610,76 @@ output {
   .olive-controls {
     bottom: calc(62px + env(safe-area-inset-bottom));
   }
+  body[data-mode='6'] #motion {
+    bottom: calc(110px + env(safe-area-inset-bottom));
+  }
+}
+body.piece > :not(#world, #props, #rider),
+body.piece:after {
+  display: none;
+}
+
+#rider {
+  position: fixed;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 5;
+  width: 232px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 84px);
+  overflow-y: auto;
+  padding: 6px 12px;
+  border: 2px solid #2b2038;
+  border-radius: 14px;
+  background: #fffaf0;
+  color: #2b2038;
+  font: 14px system-ui;
+}
+#rider summary {
+  padding: 6px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+#rider .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+#rider .row label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+#rider input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #79439d;
+}
+#rider button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 2px solid #2b2038;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#rider button[aria-pressed='true'] {
+  background: #79439d;
+  color: #fff;
+}
+#rider hr {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid #2b203833;
+}
+#rider .all {
+  width: 100%;
+  margin-top: 4px;
 }
