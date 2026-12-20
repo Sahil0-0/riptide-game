@@ -31,6 +31,11 @@ const toon = `
   }
 `
 
+const characterToon = toon
+  .replace('12.*px*mpp', '4.*px*mpp')
+  .replace('smoothstep(.22,1.,shade)', 'smoothstep(.42,1.,shade)')
+  .replace('halftone(clamp(.78-d*.95,0.,1.),p,mpp))', 'halftone(clamp(.78-d*.95,0.,1.),p,mpp)*.30)')
+
 const skin = `
   #include <skinning_pars_vertex>
 `
@@ -82,7 +87,8 @@ function shellOf(T, geometry) {
   return shell
 }
 
-export function comic(T, root, { palette = 'water' } = {}) {
+export function comic(T, root, { palette = 'water', character } = {}) {
+  const faceLighting = character?.faceLighting
   const P = typeof palette === 'string' ? PALETTES[palette] : palette
   if (!P) throw new Error('unknown palette ' + palette)
   root.updateWorldMatrix(true, true)
@@ -131,7 +137,13 @@ export function comic(T, root, { palette = 'water' } = {}) {
     const restyle = (m) => new T.ShaderMaterial({
       side: T.DoubleSide,
       vertexColors: m.vertexColors,
-      defines: { ...(m.map && { MAPPED: 1 }), ...(m.flatShading && { FLAT: 1 }) },
+      defines: {
+        ...(m.map && { MAPPED: 1 }),
+        ...(character && { CHARACTER_SURFACE: 1 }),
+        ...(character && m.map?.colorSpace === T.SRGBColorSpace && { SRGB_MAP: 1 }),
+        ...(faceLighting && { FACE_LIGHTING: 1 }),
+        ...(m.flatShading && { FLAT: 1 }),
+      },
       uniforms: {
         ...shared,
         base: hex(m.color ?? '#ffffff'),
@@ -139,11 +151,18 @@ export function comic(T, root, { palette = 'water' } = {}) {
         glow: { value: m.userData.glow || 0 },
         toRoot: { value: local },
         toRootN: { value: new T.Matrix3().getNormalMatrix(local) },
-        unit: { value: 3 / size },
+        unit: { value: (character ? 5.5 : 3) / size },
+        ...(faceLighting && {
+          faceCenter: { value: new T.Vector3(...faceLighting.center) },
+          faceRadius: { value: new T.Vector3(...faceLighting.radius) },
+        }),
       },
       vertexShader: `
         uniform mat4 toRoot; uniform mat3 toRootN; uniform float unit;
         varying vec3 vN, vP, vO, vON, vC; varying vec2 vUv;
+        #ifdef FACE_LIGHTING
+        varying vec3 vRest;
+        #endif
         ${skin}
         void main(){
           ${skinned}
@@ -151,15 +170,23 @@ export function comic(T, root, { palette = 'water' } = {}) {
           #ifdef USE_COLOR
           vC=pow(max(color.rgb,0.),vec3(1./2.2));
           #endif
-          vO=(toRoot*vec4(position,1.)).xyz*unit; vON=normalize(toRootN*normal);
+          vec3 rest=(toRoot*vec4(position,1.)).xyz;
+          vO=rest*unit; vON=normalize(toRootN*normal);
+          #ifdef FACE_LIGHTING
+          vRest=rest;
+          #endif
           vec4 mv=modelViewMatrix*vec4(transformed,1.);
           vP=mv.xyz; vN=normalMatrix*objectNormal;
           gl_Position=projectionMatrix*mv;
         }`,
       fragmentShader: `
-        ${toon}
+        ${character ? characterToon : toon}
         uniform vec3 base; uniform sampler2D map; uniform float glow;
         varying vec3 vN, vP, vO, vON, vC; varying vec2 vUv;
+        #ifdef FACE_LIGHTING
+        uniform vec3 faceCenter, faceRadius;
+        varying vec3 vRest;
+        #endif
         void main(){
           vec3 face=abs(vON)+vec3(.003,.006,0.);
           vec2 flatP=face.x>face.y&&face.x>face.z?vO.zy:face.y>face.z?vO.xz:vO.xy;
@@ -174,10 +201,22 @@ export function comic(T, root, { palette = 'water' } = {}) {
           #ifdef MAPPED
           vec4 t=texture2D(map,vUv);
           if(t.a<.5) discard;
+          #ifdef SRGB_MAP
+          t.rgb=mix(t.rgb*12.92,1.055*pow(max(t.rgb,0.),vec3(1./2.4))-.055,step(vec3(.0031308),t.rgb));
+          #endif
           b*=t.rgb;
           #endif
           vec3 toEye=normalize(-vP);
           vec3 c=cel(b,n,toEye,flatP,mpp);
+          #ifdef CHARACTER_SURFACE
+          c=mix(b,c,.74);
+          #endif
+          #ifdef FACE_LIGHTING
+          float faceFade=1.-smoothstep(.70,1.15,length((vRest-faceCenter)/faceRadius));
+          float diffuse=smoothstep(-.55,.85,dot(n,normalize(vec3(-.25,.6,1.))));
+          vec3 softFace=b*mix(vec3(.90,.83,.93),vec3(1.10,1.06,1.01),diffuse);
+          c=mix(c,softFace,faceFade*.97);
+          #endif
           if(glow>0.) c=mix(b,vec3(1.),glow*pow(max(dot(n,toEye),0.),2.)*.55);
           gl_FragColor=vec4(c,1.);
         }`,
@@ -188,7 +227,7 @@ export function comic(T, root, { palette = 'water' } = {}) {
       renderer.getDrawingBufferSize(shared.res.value)
       shared.px.value = renderer.getPixelRatio()
     }
-    if (mapped) continue
+    if (mapped && !character) continue
     const shell = shellOf(T, mesh.geometry)
     if (mesh.isSkinnedMesh) mesh.frustumCulled = false
     for (const material of [ink, ...fringes]) {
@@ -198,10 +237,39 @@ export function comic(T, root, { palette = 'water' } = {}) {
         layer.frustumCulled = false
       }
       layer.userData.comic = true
+      layer.userData.comicOutline = material === ink ? 3 : fringes.indexOf(material)
       layer.raycast = () => {}
       layer.onBeforeRender = mesh.onBeforeRender
       mesh.add(layer)
     }
   }
+  return root
+}
+
+export function joinComicOutlines(T, root, member, members) {
+  root.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.userData.comicGroup === member) return
+    const outline = mesh.userData.comicOutline
+    const isOutline = outline !== undefined
+    const decorate = (source) => {
+      const material = source.clone()
+      if (source.isShaderMaterial) material.uniforms = source.uniforms
+      material.stencilWrite = true
+      material.stencilRef = isOutline ? 0 : member
+      material.stencilFunc = isOutline ? T.EqualStencilFunc : T.AlwaysStencilFunc
+      material.stencilFuncMask = outline === 3 ? members & ~member : members
+      material.stencilWriteMask = isOutline ? 0 : 0xff
+      material.stencilZPass = isOutline ? T.KeepStencilOp : T.ReplaceStencilOp
+      material.stencilFail = T.KeepStencilOp
+      material.stencilZFail = T.KeepStencilOp
+      material.depthTest = true
+      material.depthWrite = !isOutline
+      material.transparent = isOutline
+      return material
+    }
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(decorate) : decorate(mesh.material)
+    if (isOutline) mesh.renderOrder = 20 + outline
+    mesh.userData.comicGroup = member
+  })
   return root
 }

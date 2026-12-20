@@ -217,7 +217,7 @@ export function createWaterFX(renderer: T.WebGLRenderer, scene: T.Scene, options
   setStyle(options.style)
   setLight(options.light ?? 'noon')
 
-  const reflection = new T.WebGLRenderTarget(1, 1)
+  const reflection = new T.WebGLRenderTarget(1, 1, { stencilBuffer: !!renderer.getContextAttributes()?.stencil })
   const mirror = new T.PerspectiveCamera()
   mirror.layers.set(REFLECT_LAYER)
 

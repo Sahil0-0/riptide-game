@@ -8,6 +8,10 @@ type Mark = (group: Three.Group, at: Point) => void
 export const liftDucts = [-0.91, 0.94]
 export const outletHeight = -0.356
 export const hoverClearance = 0.42
+const tractionGrooveHeight = 0.006
+const tractionGrooveY = 0.088
+export const footPadCenters = liftDucts.map((x) => x * 0.79)
+export const footPadTop = tractionGrooveY + tractionGrooveHeight / 2
 
 const stations = [
   [-1.55, 0.047, 0.235], [-1.51, 0.158, 0.201], [-1.42, 0.264, 0.137],
@@ -179,13 +183,12 @@ export function buildOlive07(T: typeof Three, makeMaterial: Material, mark: Mark
   deckBand('Laminated deck edge', rim, -0.034, -0.008, 1)
   deckBand('Olive deck shell', olive, -0.008, 0.053, 0.974)
 
-  for (const duct of liftDucts) {
-    const x = duct * 0.79
+  for (const x of footPadCenters) {
     plate('Foot pad seat', ink, 0.56, 0.49, 0.021, 0.082, [x, 0.067, 0])
     plate('Traction rubber', grip, 0.51, 0.444, 0.017, 0.065, [x, 0.079, 0])
     for (const side of [-1, 1]) {
       for (const d of [-0.123, -0.038, 0.047, 0.132]) {
-        bar('Traction groove', gripTread, [0.017, 0.006, 0.145], [x + d, 0.088, side * 0.095])
+        bar('Traction groove', gripTread, [0.017, tractionGrooveHeight, 0.145], [x + d, tractionGrooveY, side * 0.095])
           .rotation.y = side * -0.36
       }
       for (const d of [-0.17, 0.15]) {

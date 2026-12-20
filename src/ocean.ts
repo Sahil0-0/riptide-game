@@ -102,7 +102,7 @@ export function ocean(scene: T.Scene, homes: HomeField, renderer: T.WebGLRendere
   const shore = { value: open }
   const sources = { value: Array.from({ length: 12 }, () => new T.Vector4()) }
   const terrain = (homes as { terrain?: T.BufferGeometry }).terrain
-  const reflection = new T.WebGLRenderTarget(512, 512)
+  const reflection = new T.WebGLRenderTarget(512, 512, { stencilBuffer: !!renderer.getContextAttributes()?.stencil })
   const mirror = new T.PerspectiveCamera()
   mirror.layers.set(1)
   const target = new T.Vector3()

@@ -12,6 +12,7 @@ const categories: Category[] = [
       { view: 'crosswind-surfer', label: 'On the hoverboard' },
     ],
   },
+  { id: 'bandit', label: 'Bandit', entries: [{ view: 'bandit-olive', label: 'On Olive-07' }] },
   {
     id: 'hoverboards',
     label: 'Hoverboards',

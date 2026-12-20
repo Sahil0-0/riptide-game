@@ -5,6 +5,8 @@ import { ocean } from './ocean'
 import { buildOlive07, liftDucts, outletHeight } from './olive-07-model'
 import { surfaceHeight, swellShader, waves } from './swell'
 import { createWaterFX } from './water-lab/water-fx'
+import { createBanditRide } from './bandit-riding'
+import { joinComicOutlines } from './boards/comic-live.js'
 
 const clearance = 0.42
 
@@ -172,9 +174,10 @@ function fringeMaterial(shared: Shared, color: string, x: number, y: number) {
   })
 }
 
-function buildBoard(shared: Shared) {
+function buildBoard(shared: Shared, withRider = false) {
   const { body, shell } = finish(boardParts())
   const meshes = [new T.Mesh(body, bodyMaterial(shared)), new T.Mesh(shell, inkMaterial(shared))]
+  meshes[1].userData.comicOutline = 3
   for (const mesh of meshes) {
     mesh.layers.enable(7)
     mesh.renderOrder = 11
@@ -182,11 +185,15 @@ function buildBoard(shared: Shared) {
   }
   const fringes = ([['#20e4ff', 7, 3], ['#5b2fff', 4, 2], ['#a8b8ff', -4, -2]] as const).map(([color, x, y], i) => {
     const mesh = new T.Mesh(shell, fringeMaterial(shared, color, x, y))
+    mesh.userData.comicOutline = i
+    if (withRider) mesh.material.depthTest = true
     mesh.renderOrder = 8 + i
     mesh.frustumCulled = false
     return mesh
   })
-  return new T.Group().add(...fringes, ...meshes)
+  const board = new T.Group().add(...fringes, ...meshes)
+  if (withRider) joinComicOutlines(T, board, 1, 3)
+  return board
 }
 
 function controls(onFlip: () => boolean, onJets: () => boolean) {
@@ -213,7 +220,7 @@ function controls(onFlip: () => boolean, onJets: () => boolean) {
   document.body.append(bar)
 }
 
-export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
+export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, withBandit = false) {
   const scene = new T.Scene()
   scene.fog = new T.Fog(0x96a4ee, 470, 2300)
   const water = ocean(scene, { sites: [], poses: [], scale: 1, update() {} }, renderer)
@@ -231,8 +238,9 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     size: 22,
   })
   const shared: Shared = { px: { value: 1 }, lamp: { value: 1 }, jet: { value: 0 }, res: { value: new T.Vector2(1, 1) } }
-  const board = buildBoard(shared)
-  scene.add(board)
+  const board = buildBoard(shared, withBandit)
+  const ride = new T.Group().add(board)
+  scene.add(ride)
 
   const glow = {
     color: 0x40dfff, radius: 0.68, strength: 0.68,
@@ -240,6 +248,15 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
   }
   const proxy = new T.Group().add(new T.Mesh(new T.BoxGeometry(3.1, 0.3, 1.3), new T.MeshBasicMaterial({ visible: false })))
   fx.add(proxy, { driven: true, glow })
+  let boardScale = 1, riderHeight = 0
+  const bandit = withBandit ? createBanditRide((scale, height) => {
+    boardScale = scale
+    riderHeight = height
+    board.scale.setScalar(scale)
+    proxy.scale.setScalar(scale)
+    glow.radius = 0.68 * scale
+  }) : undefined
+  if (bandit) ride.add(bandit.group)
 
   let flipped = false, spooled = false, flipT = 0
   controls(() => (flipped = !flipped), () => (spooled = !spooled))
@@ -250,12 +267,16 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     const dt = last ? Math.min(0.05, time - last) : 0
     last = time
     flipT = T.MathUtils.damp(flipT, flipped ? 1 : 0, 5, dt)
-    const [nose, tail] = liftDucts.map((x) => fx.height(x, 0, time))
-    board.position.y = (nose + tail) / 2 + clearance - outletHeight + 0.45 * flipT
-    board.rotation.set(flipT * -2.35, 0, Math.atan2(tail - nose, liftDucts[1] - liftDucts[0]) * (1 - flipT))
-    proxy.position.copy(board.position)
-    proxy.quaternion.copy(board.quaternion)
-    scene.userData.waterSources = [new T.Vector4(board.position.x, board.position.z, 1.25, 0.85 * (1 - flipT))]
+    const [nose, tail] = liftDucts.map((x) => fx.height(x * boardScale, 0, time))
+    const balance = bandit?.update(time)
+    const upright = 1 - flipT
+    ride.position.y = (nose + tail) / 2 + clearance - outletHeight * boardScale + 0.45 * flipT + (balance?.heave ?? 0) * upright
+    ride.rotation.set(flipT * -2.35 + (balance?.roll ?? 0) * upright, 0,
+      (Math.atan2(tail - nose, (liftDucts[1] - liftDucts[0]) * boardScale) + (balance?.pitch ?? 0)) * upright)
+    if (bandit) bandit.group.visible = flipT < 0.02
+    proxy.position.copy(ride.position)
+    proxy.quaternion.copy(ride.quaternion)
+    scene.userData.waterSources = [new T.Vector4(ride.position.x, ride.position.z, 1.25 * boardScale, 0.85 * upright)]
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.4)
     shared.lamp.value = pulse
     const jetTarget = spooled ? 0.86 + 0.09 * Math.sin(time * 16) : 0
@@ -264,7 +285,7 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     shared.px.value = renderer.getPixelRatio()
     renderer.getDrawingBufferSize(shared.res.value)
 
-    focus.y = board.position.y
+    focus.y = ride.position.y + riderHeight * 0.36
     camera.position.setFromSphericalCoords(distance, Math.PI / 2 + pitch, yaw).add(focus)
     camera.position.y = Math.max(camera.position.y, surfaceHeight(camera.position.x, camera.position.z, time) + 0.08)
     camera.lookAt(focus)
@@ -272,7 +293,7 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     water(camera, time)
     fx.update(dt, time, camera, focus)
     if (time >= nextRing) {
-      for (const x of liftDucts) fx.ripple(x, 0, 0.015)
+      for (const x of liftDucts) fx.ripple(x * boardScale, 0, 0.015)
       nextRing = time + 1.5
     }
     renderer.render(scene, camera)

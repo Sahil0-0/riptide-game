@@ -14,7 +14,9 @@ import { boards, inspectBoard } from './boards'
 
 const get = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)!
 const canvas = get<HTMLCanvasElement>('#world')
-const renderer = new T.WebGLRenderer({ canvas, antialias: true })
+const view = new URLSearchParams(location.search).get('view')
+const banditOlive = view === 'bandit-olive'
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, stencil: banditOlive })
 const scene = new T.Scene()
 scene.fog = new T.Fog(0x96a4ee, 470, 2300)
 const camera = new T.PerspectiveCamera(62, 1, 0.2, 4600)
@@ -40,7 +42,6 @@ const { frame: trackFrame, moveRider } = track
 const updateWater = ocean(scene, reef, renderer, false, false)
 const studios: ((time: number) => void)[] = []
 let homeDistance = 105
-const view = new URLSearchParams(location.search).get('view')
 const boardLoadout = view === 'board'
 const boardView = boardLoadout || view === 'board-stock'
 const surfView = view === 'girl-surfing'
@@ -86,7 +87,7 @@ get('#full').onclick = () =>
 
 const crosswindSurfer = view === 'crosswind-surfer'
 const board = boards[crosswindSurfer ? 'crosswind' : (view ?? '')]
-const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : surfView ? 'Girl surfing' : baseView ? 'Girl base' : 'Buoy', crosswindSurfer ? 'Crosswind + surfer' : (board?.title ?? 'Olive-07')]
+const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : surfView ? 'Girl surfing' : baseView ? 'Girl base' : 'Buoy', banditOlive ? 'Bandit + Olive-07' : crosswindSurfer ? 'Crosswind + surfer' : (board?.title ?? 'Olive-07')]
 const touch = matchMedia('(pointer: coarse)').matches
 let mode = 0,
   progress = 0,
@@ -117,7 +118,7 @@ function placeLap() {
   yaw = camera.rotation.y
   pitch = -0.035
 }
-const modelMode = view === 'olive' || board ? 6 : boardView || baseView || view === 'buoy' ? 5 : -1
+const modelMode = view === 'olive' || banditOlive || board ? 6 : boardView || baseView || view === 'buoy' ? 5 : -1
 const buttons = modes.map((name, i) => {
   const btn = document.createElement('button')
   btn.hidden = i >= 5 && i !== modelMode
@@ -166,7 +167,7 @@ function select(i: number, reset = true) {
       const kind = kindOf(i)
       if (!studios[i]) {
         const inspect =
-          kind === 'olive' ? (board ? inspectBoard(renderer, homeCamera, board, crosswindSurfer ? { rider: createSurfer(true), x: 0.1465, ratio: 1.1 } : undefined) : inspectArmed(renderer, homeCamera))
+          kind === 'olive' ? (board ? inspectBoard(renderer, homeCamera, board, crosswindSurfer ? { rider: createSurfer(true), x: 0.1465, ratio: 1.1 } : undefined) : inspectArmed(renderer, homeCamera, banditOlive))
           : boardView ? inspectOlive07(renderer, homeCamera, boardLoadout)
           : kind === 'girl-surfing' ? inspectGirlSurfing(renderer, homeCamera)
           : kind === 'girl-base' ? inspectGirlBase(renderer, homeCamera)
@@ -182,6 +183,7 @@ function select(i: number, reset = true) {
         'girl-surfing': [6.8, 0.45, -0.06],
       }[kind as 'buoy']
       if (crosswindSurfer) homeDistance = 5.6
+      if (banditOlive) [homeDistance, yaw, pitch] = [5.4, -2.42, -0.24]
     }
   }
   buttons.forEach((btn, k) => btn.setAttribute('aria-pressed', String(k === mode)))
