@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { rippleEnvelope, surfaceHeight, swellShader, waves } from './swell.ts'
-import type { addHomes } from './floating-home.ts'
+export type HomeField = { sites: T.Vector3[]; poses: T.Vector3[]; scale: number; update: (time: number) => void }
 
 export const horizonHex = 0x121d49
 const comic = { value: true }
@@ -93,7 +93,7 @@ function waveGrid() {
   return grid
 }
 
-export function ocean(scene: T.Scene, homes: ReturnType<typeof addHomes>, renderer: T.WebGLRenderer, inkStudy = false, studio = homes.sites.length === 1) {
+export function ocean(scene: T.Scene, homes: HomeField, renderer: T.WebGLRenderer, inkStudy = false, studio = homes.sites.length === 1) {
   const time = { value: 0 }
   const underwater = { value: false }
   const px = { value: 1 }

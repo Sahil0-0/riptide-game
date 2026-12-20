@@ -3,12 +3,11 @@ import assert from 'node:assert/strict'
 import { buildReef } from './src/reef.ts'
 import { path } from './src/course.ts'
 import { rippleEnvelope, surfaceHeight, waves } from './src/swell.ts'
-import { findRuns, planArrows } from './src/arrows.ts'
 import { boundaryReach } from './src/boundary.ts'
 import { buildTrack, lapLength, markedSections, riderInset, trackSampleCount, valleySections } from './src/track.ts'
 import { buildShoreline } from './src/shoreline.ts'
 const scene = new T.Scene()
-const homes = buildReef(scene, undefined, true)
+buildReef(scene)
 scene.updateMatrixWorld(true)
 const solids = []
 scene.traverse(mesh => { if (mesh.isMesh) solids.push(mesh) })
@@ -31,38 +30,6 @@ for (const height of [0.9, 4]) {
   console.log(height, count)
   if (count) process.exitCode = 1
 }
-
-const hulls = solids.find(mesh => mesh.isInstancedMesh && mesh.layers.isEnabled(1))
-const matrix = new T.Matrix4()
-const point = new T.Vector3()
-const ranges = homes.sites.map(() => new T.Box3())
-assert.equal(hulls.count, 18)
-for (let frame = 0; frame < 120 * 30; frame++) {
-  const time = frame / 30
-  homes.update(time)
-  homes.sites.forEach((site, i) => {
-    hulls.getMatrixAt(i, matrix)
-    ranges[i].expandByPoint(point.setFromMatrixPosition(matrix))
-    for (const x of [-15, 0, 15]) {
-      for (const z of [-11.4, 0, 11.4]) {
-        point.set(x, 0, z).applyMatrix4(matrix)
-        const level = (surfaceHeight(point.x, point.z, time) - point.y) / homes.scale
-        assert(level > -2.7 && level < 3.93, `Home ${i} lost water contact or flooded at ${time}s`)
-      }
-      point.set(x, 4.15, 12.19).applyMatrix4(matrix)
-      assert(point.z < site.z + 8.17, `Home ${i} hit the dock at ${time}s`)
-    }
-  })
-}
-for (const range of ranges) assert(range.max.y - range.min.y > 0.1, 'A floating home stayed stationary')
-
-const runs = findRuns(path)
-assert.equal(runs.length, 11)
-assert.deepEqual([1, 2, 3].map(tier => runs.filter(run => run.tier === tier).length), [5, 5, 1])
-const plan = planArrows(path.getLength(), runs)
-assert(plan.length > 150 && plan.length < 400, `Unexpected arrow count ${plan.length}`)
-assert(plan.every(arrow => arrow.s >= 0 && arrow.s < path.getLength()))
-console.log('runs', runs.length, 'arrows', plan.length)
 
 const { terrain } = buildReef(new T.Scene())
 const { frame: trackFrame, moveRider } = buildTrack(terrain)

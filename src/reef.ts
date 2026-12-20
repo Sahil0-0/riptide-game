@@ -1,12 +1,8 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { islands } from './ocean.ts'
-import { addHomes } from './floating-home.ts'
-
-import { containerYard } from './workshop.ts'
 
 const showBlockBeacons = false
-const showFloatingHouse = false
 const shorelineSetbacks: Record<number, Record<number, number>> = {
   [-510]: { 23: 13, 0: 22, 1: 14 },
   [-430]: { 8: 6, 9: 10, 10: 15, 12: 6 },
@@ -14,7 +10,7 @@ const shorelineSetbacks: Record<number, Record<number, number>> = {
   624: { 16: 7, 17: 12, 18: 7 },
 }
 
-export function buildReef(scene: T.Scene, texture?: T.Texture, includeHarbour = false) {
+export function buildReef(scene: T.Scene) {
   let seed = 794
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const solid: T.BufferGeometry[] = [],
@@ -162,39 +158,6 @@ export function buildReef(scene: T.Scene, texture?: T.Texture, includeHarbour = 
       box(x, h + 18, z, 1.5, 1.5, 1.5, cyan)
     }
   }
-  const sites: T.Vector3[] = []
-  let workshop: T.Group | undefined
-  if (includeHarbour) {
-    for (let i = 0; i < 6; i++) {
-      const z = 10 + i * 54,
-        x = -175 + Math.sin(i) * 21
-      box(x - 31, 1.45, z + 22.4, 139, 2.2, 8, 0x54476d)
-      if (i % 2 === 0) {
-        sites.push(new T.Vector3(x - 31, 0, z + 10.2), new T.Vector3(x - 5, 0, z + 10.2))
-        sites.push(new T.Vector3(x - 18, 0, z - 9.2))
-        box(x - 18, 2.22, z + 8.67, 3.8, 0.66, 19.4, 0x54476d)
-      } else {
-        for (const dx of [-31, -7, 17]) sites.push(new T.Vector3(x + dx, 0, z + 10.2))
-      }
-      for (let k = -2; k <= 2; k++) {
-        box(x + 36, 1, z + k * 10, 2, 12, 2, ink)
-        box(x + 36, 7.5, z + k * 10, 2.3, 1, 2.3, light)
-      }
-      if (i % 2 === 0) crane(x + 21, z, 1.05)
-      else {
-        box(x + 62, 1, z, 55, 2, 6, 0xe19754)
-        for (const dz of [-10, 10]) {
-          rock(x + 70, 1, z + dz, 12, 3, 4, ivory)
-          box(x + 68, 4, z + dz, 7, 3, 4, 0x5294b2)
-        }
-      }
-    }
-    workshop = containerYard()
-    workshop.name = 'Western harbour repair workshop'
-    workshop.scale.setScalar(0.5)
-    workshop.position.set(-177, -0.12, 311.9)
-    scene.add(workshop)
-  } else if (showFloatingHouse) sites.push(new T.Vector3(-85, 0, 250))
 
   for (let i = 0; i < 8; i++) {
     const x = 423 + i * 25
@@ -239,31 +202,5 @@ export function buildReef(scene: T.Scene, texture?: T.Texture, includeHarbour = 
   const sun = new T.DirectionalLight(0xc6d8ff, 1.25)
   sun.position.set(400, 550, 280)
   scene.add(sun)
-  if (!sites.length) {
-    return { sites, poses: [], scale: 0.65, update: () => {}, workshop, terrain }
-  }
-  const homes = addHomes(scene, sites, texture, 0.65)
-  if (!includeHarbour) return { ...homes, workshop, terrain }
-  const bridges = new T.InstancedMesh(
-    new T.BoxGeometry(2.25, 0.14, 2.9),
-    new T.MeshLambertMaterial({ color: 0xb4987c }),
-    sites.length,
-  )
-  bridges.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  scene.add(bridges)
-  const hinge = new T.Object3D()
-  function update(time: number) {
-    homes.update(time)
-    sites.forEach((site, i) => {
-      const pose = homes.poses[i]
-      const lift = pose.y + pose.z * 7.05
-      hinge.position.set(site.x, 2.64 + lift / 2, site.z + 8.5)
-      hinge.rotation.x = Math.atan2(lift, 2.9)
-      hinge.updateMatrix()
-      bridges.setMatrixAt(i, hinge.matrix)
-    })
-    bridges.instanceMatrix.needsUpdate = true
-  }
-  update(0)
-  return { ...homes, update, workshop, terrain }
+  return { sites: [] as T.Vector3[], poses: [] as T.Vector3[], scale: 0.65, update: (_time: number) => {}, terrain }
 }

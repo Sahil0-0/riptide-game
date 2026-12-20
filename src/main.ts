@@ -2,16 +2,15 @@ import { path } from './course'
 import * as T from 'three'
 import { ocean } from './ocean'
 import { buildReef } from './reef'
-import { buildArrows } from './arrows'
 import { buildBoundary } from './boundary'
 import { buildTrack, lapLength } from './track'
 import { surfaceHeight } from './swell'
-import { addHomes } from './floating-home'
-import { inspectWorkshop } from './workshop'
 import { inspectBuoy } from './buoy'
+import { inspectGirlBase } from './girl-base'
+import { createSurfer, inspectGirlSurfing } from './girl-surfing'
 import { inspectOlive07 } from './olive-07'
 import { inspectArmed } from './olive-07-armed'
-import houseTextureUrl from '../assets/environments/midnight-reef/housing/floating-home-texture.png'
+import { boards, inspectBoard } from './boards'
 
 const get = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)!
 const canvas = get<HTMLCanvasElement>('#world')
@@ -35,34 +34,21 @@ function resize() {
 }
 resize()
 window.addEventListener('resize', resize)
-const houseArt = new T.TextureLoader().load(houseTextureUrl)
-houseArt.colorSpace = T.SRGBColorSpace
-houseArt.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
-const homes = buildReef(scene, houseArt)
-const track = buildTrack(homes.terrain)
+const reef = buildReef(scene)
+const track = buildTrack(reef.terrain)
 const { frame: trackFrame, moveRider } = track
-const updateWater = ocean(scene, homes, renderer, false, false)
-function inspectHome() {
-  const studio = new T.Scene()
-  studio.fog = scene.fog!.clone()
-  const water = ocean(studio, addHomes(studio, [new T.Vector3()], houseArt), renderer)
-  return (time: number) => {
-    homeCamera.position.setFromSphericalCoords(homeDistance, Math.PI / 2 + pitch, yaw)
-    homeCamera.position.y += 15.8
-    homeCamera.lookAt(0, 15.8, 0)
-    water(homeCamera, time)
-    renderer.render(studio, homeCamera)
-  }
-}
+const updateWater = ocean(scene, reef, renderer, false, false)
 const studios: ((time: number) => void)[] = []
 let homeDistance = 105
 const view = new URLSearchParams(location.search).get('view')
 const boardLoadout = view === 'board'
 const boardView = boardLoadout || view === 'board-stock'
-const homeKind = boardView || view === 'workshop' || view === 'buoy' ? view : 'home'
+const surfView = view === 'girl-surfing'
+const baseView = view === 'girl-base' || surfView
+const homeKind = boardView ? view : surfView ? 'girl-surfing' : baseView ? 'girl-base' : 'buoy'
 const kindOf = (i: number) => (i === 6 ? 'olive' : homeKind)
 const zoomRange = (kind: string | null) =>
-  kind === 'olive' ? [2.6, 16] : kind === 'workshop' ? [32, 280] : kind === 'buoy' ? [9, 165] : boardView ? [4.4, 16] : [32, 165]
+  kind === 'olive' ? [2.6, 16] : kind === 'girl-base' || kind === 'girl-surfing' ? [2.4, 12] : kind === 'buoy' ? [9, 165] : boardView ? [4.4, 16] : [32, 165]
 
 const length = lapLength
 const mapBounds = new T.Box3().setFromPoints(path.getSpacedPoints(320)).expandByScalar(90)
@@ -82,11 +68,7 @@ for (let i = 0; i < marks.count; i++) {
 const overviewLine = new T.Mesh(new T.TubeGeometry(path, 480, 4.5, 6, true), paint)
 guide.add(marks, overviewLine)
 scene.add(guide)
-const arrows = buildArrows(path, new URLSearchParams(location.search).get('arrows') ?? undefined)
-scene.add(arrows.group)
-const showArrowBeacons = false
-arrows.group.visible = showArrowBeacons
-const boundary = buildBoundary(track, homes.terrain, renderer, scene)
+const boundary = buildBoundary(track, reef.terrain, renderer, scene)
 scene.add(boundary.group)
 const route = get('#route')
 guide.visible = false
@@ -102,7 +84,9 @@ get('#help').onclick = () => {
 get('#full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 
-const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : view === 'workshop' ? 'Workshop' : view === 'buoy' ? 'Buoy' : 'Home', 'Olive-07']
+const crosswindSurfer = view === 'crosswind-surfer'
+const board = boards[crosswindSurfer ? 'crosswind' : (view ?? '')]
+const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : surfView ? 'Girl surfing' : baseView ? 'Girl base' : 'Buoy', crosswindSurfer ? 'Crosswind + surfer' : (board?.title ?? 'Olive-07')]
 const touch = matchMedia('(pointer: coarse)').matches
 let mode = 0,
   progress = 0,
@@ -133,8 +117,10 @@ function placeLap() {
   yaw = camera.rotation.y
   pitch = -0.035
 }
+const modelMode = view === 'olive' || board ? 6 : boardView || baseView || view === 'buoy' ? 5 : -1
 const buttons = modes.map((name, i) => {
   const btn = document.createElement('button')
+  btn.hidden = i >= 5 && i !== modelMode
   btn.innerHTML = '<i>' + (i + 1) + '</i>' + name
   btn.onclick = () => select(i)
   get('nav').append(btn)
@@ -180,21 +166,22 @@ function select(i: number, reset = true) {
       const kind = kindOf(i)
       if (!studios[i]) {
         const inspect =
-          kind === 'olive' ? inspectArmed(renderer, homeCamera)
+          kind === 'olive' ? (board ? inspectBoard(renderer, homeCamera, board, crosswindSurfer ? { rider: createSurfer(true), x: 0.1465, ratio: 1.1 } : undefined) : inspectArmed(renderer, homeCamera))
           : boardView ? inspectOlive07(renderer, homeCamera, boardLoadout)
-          : kind === 'workshop' ? inspectWorkshop(renderer, homeCamera)
-          : kind === 'buoy' ? inspectBuoy(renderer, homeCamera)
-          : undefined
-        studios[i] = inspect ? (time) => inspect(homeDistance, yaw, pitch, time) : inspectHome()
+          : kind === 'girl-surfing' ? inspectGirlSurfing(renderer, homeCamera)
+          : kind === 'girl-base' ? inspectGirlBase(renderer, homeCamera)
+          : inspectBuoy(renderer, homeCamera)
+        studios[i] = (time) => inspect(homeDistance, yaw, pitch, time)
       }
       ;[homeDistance, yaw, pitch] = {
         olive: [7.2, -0.3, -0.5],
         board: [7.6, 0.58, -0.32],
         'board-stock': [7, 0.36, -0.32],
-        workshop: [128, 0.38, -0.27],
         buoy: [56, 0.3, -0.3],
-        home: [105, 0.46, -0.045],
-      }[kind as 'home']
+        'girl-base': [6.8, 0.45, -0.06],
+        'girl-surfing': [6.8, 0.45, -0.06],
+      }[kind as 'buoy']
+      if (crosswindSurfer) homeDistance = 5.6
     }
   }
   buttons.forEach((btn, k) => btn.setAttribute('aria-pressed', String(k === mode)))
@@ -216,29 +203,13 @@ function select(i: number, reset = true) {
     'Drag to rotate　·　Scroll to zoom',
   ])[mode]
 }
-select(view === 'olive' ? 6 : boardView || view === 'home' || view === 'workshop' || view === 'buoy' ? 5 : 0)
-if (view === 'harbour' && homes.sites.length) {
-  const angle = 1.01
-  pos
-    .copy(homes.sites[homes.sites.length - 1])
-    .add(new T.Vector3(28 * Math.sin(angle), 15, 28 * Math.cos(angle)))
-  yaw = angle
-  pitch = -0.25
-  speed = 10
-}
-if (view === 'workshop-berth' && homes.workshop) {
-  pos.copy(homes.workshop.position).add(new T.Vector3(17, 11, 29))
-  camera.lookAt(homes.workshop.position.clone().add(new T.Vector3(1, 4, 0)))
-  yaw = camera.rotation.y
-  pitch = camera.rotation.x
-  speed = 10
-}
+select(Math.max(modelMode, 0))
 const keys = new Set<string>()
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
   const k = e.key.toLowerCase()
   keys.add(k)
-  if ('1234567'.includes(k) && k.length === 1) select(+k - 1)
+  if ('1234567'.includes(k) && k.length === 1 && !buttons[+k - 1].hidden) select(+k - 1)
   if (k === 'r') select(0)
   if (k === 't') route.click()
   if (k === 'f') get('#full').click()
@@ -406,7 +377,6 @@ function frame(now: number) {
   }
   if (mode !== 1) pos.y = Math.max(-74, pos.y)
   overviewLine.visible = mode === 1
-  arrows.update(time)
   marks.visible = mode !== 1
   updateWater(camera, time)
   boundary.update(time, dt, camera)
