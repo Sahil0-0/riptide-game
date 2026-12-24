@@ -893,5 +893,5 @@ export function createWaterFX(renderer: T.WebGLRenderer, scene: T.Scene, options
     reflection.dispose()
   }
 
-  return { add, update, height, splash, ripple, setStyle, setLight, setQuality, wind, dispose, glsl: heightGLSL, uniforms: u }
+  return { add, update, height, splash, spray: drop, ripple, setStyle, setLight, setQuality, wind, dispose, glsl: heightGLSL, uniforms: u }
 }

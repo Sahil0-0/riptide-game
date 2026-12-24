@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { comic } from './boards/comic-live.js'
 import { girlStage, palette, tuneHalftone } from './girl-base'
 import surfingUrl from '../assets/characters/girl-base/Girl_Base_Surfing.glb?url'
+import type { Motion } from './bandit-lean'
 
 const tint: Record<string, string> = { Body: '#ffae88', Eye_L: '#f7f4ee', Eye_R: '#f7f4ee' }
 const lastFrame = 1e-4
@@ -11,7 +12,7 @@ const samples = 16
 export type Surfer = {
   group: T.Group
   height: number
-  update(time: number, load?: number): void
+  update(time: number, load?: number): Motion | void
   stand(top: (x: number, z: number) => number, x: number): void
 }
 

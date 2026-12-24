@@ -368,7 +368,10 @@ output {
   font: 600 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   cursor: pointer;
 }
-#variants {
+#variants,
+#looks,
+#spin,
+#outline {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -377,7 +380,10 @@ output {
   border: 1px solid #b8ddff45;
   border-radius: 12px;
 }
-#variants button {
+#variants button,
+#looks button,
+#spin button,
+#outline button {
   height: 32px;
   padding: 0 11px;
   white-space: nowrap;
@@ -389,7 +395,10 @@ output {
   font: 600 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   cursor: pointer;
 }
-#variants [aria-pressed='true'] {
+#variants [aria-pressed='true'],
+#looks [aria-pressed='true'],
+#spin [aria-pressed='true'],
+#outline [aria-pressed='true'] {
   background: var(--mint);
   color: #051833;
 }
@@ -403,7 +412,10 @@ output {
     height: 36px;
     max-width: 215px;
   }
-  #variants button {
+  #variants button,
+  #looks button,
+  #spin button,
+  #outline button {
     height: 30px;
     padding: 0 9px;
   }
@@ -418,7 +430,10 @@ output {
     max-width: 215px;
     font-size: 16px;
   }
-  #variants button {
+  #variants button,
+  #looks button,
+  #spin button,
+  #outline button {
     height: 36px;
     font-size: 14px;
   }
@@ -430,6 +445,16 @@ output {
   #props select {
     height: 38px;
   }
+}
+body:not([data-mode='5'], [data-mode='6']) :is(#looks, #spin, #outline),
+body:has(#looks button:not([data-look='current'])[aria-pressed='true']) #outline {
+  display: none;
+}
+#spin {
+  order: 1;
+}
+#outline {
+  order: 2;
 }
 #touch {
   display: none;

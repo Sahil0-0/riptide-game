@@ -56,7 +56,7 @@ const stroke = `
     vec4 clip=projectionMatrix*mv;
     vec2 dir=(projectionMatrix*vec4(viewNormal,0.)).xy*res;
     float len=length(dir);
-    float width=clamp(perPixel(mv),.6*px,3.1*px);
+    float width=clamp(perPixel(mv),.6*px,2.*px);
     if(len>1e-6) clip.xy+=dir/len*width*2./res*clip.w;
     return clip;
   }
@@ -86,6 +86,8 @@ function shellOf(T, geometry) {
   if (flat.attributes.skinWeight) shell.setAttribute('skinWeight', flat.attributes.skinWeight.clone())
   return shell
 }
+
+export const FRINGE_LAYER = 5
 
 export function comic(T, root, { palette = 'water', character } = {}) {
   const faceLighting = character?.faceLighting
@@ -238,6 +240,7 @@ export function comic(T, root, { palette = 'water', character } = {}) {
       }
       layer.userData.comic = true
       layer.userData.comicOutline = material === ink ? 3 : fringes.indexOf(material)
+      if (material !== ink) layer.layers.set(FRINGE_LAYER)
       layer.raycast = () => {}
       layer.onBeforeRender = mesh.onBeforeRender
       mesh.add(layer)

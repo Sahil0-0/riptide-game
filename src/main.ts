@@ -7,16 +7,22 @@ import { buildTrack, lapLength } from './track'
 import { surfaceHeight } from './swell'
 import { inspectBuoy } from './buoy'
 import { inspectGirlBase } from './girl-base'
+import { banditFace, loadBandit } from './bandit'
+import { dressCharacter } from './character-looks'
+import { inspectTpose } from './character-tpose'
 import { createSurfer, inspectGirlSurfing } from './girl-surfing'
+import { createViolet, violet } from './violet-ray'
 import { inspectOlive07 } from './olive-07'
 import { inspectArmed } from './olive-07-armed'
 import { boards, inspectBoard } from './boards'
+import { createSpin } from './spin'
+import { createOutline } from './outline'
 
 const get = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)!
 const canvas = get<HTMLCanvasElement>('#world')
 const view = new URLSearchParams(location.search).get('view')
 const banditOlive = view === 'bandit-olive'
-const renderer = new T.WebGLRenderer({ canvas, antialias: true, stencil: banditOlive })
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, stencil: true })
 const scene = new T.Scene()
 scene.fog = new T.Fog(0x96a4ee, 470, 2300)
 const camera = new T.PerspectiveCamera(62, 1, 0.2, 4600)
@@ -46,10 +52,13 @@ const boardLoadout = view === 'board'
 const boardView = boardLoadout || view === 'board-stock'
 const surfView = view === 'girl-surfing'
 const baseView = view === 'girl-base' || surfView
-const homeKind = boardView ? view : surfView ? 'girl-surfing' : baseView ? 'girl-base' : 'buoy'
+const banditView = view === 'bandit'
+const violetView = view === 'violet'
+const bandit = { face: banditFace, load: loadBandit, dress: (root: T.Object3D) => dressCharacter(root, banditFace) }
+const homeKind = boardView ? view : surfView ? 'girl-surfing' : baseView ? 'girl-base' : banditView ? 'bandit' : violetView ? 'violet' : 'buoy'
 const kindOf = (i: number) => (i === 6 ? 'olive' : homeKind)
 const zoomRange = (kind: string | null) =>
-  kind === 'olive' ? [2.6, 16] : kind === 'girl-base' || kind === 'girl-surfing' ? [2.4, 12] : kind === 'buoy' ? [9, 165] : boardView ? [4.4, 16] : [32, 165]
+  kind === 'olive' ? [2.6, 16] : kind === 'girl-base' || kind === 'girl-surfing' || kind === 'bandit' || kind === 'violet' ? [2.4, 12] : kind === 'buoy' ? [9, 165] : boardView ? [4.4, 16] : [32, 165]
 
 const length = lapLength
 const mapBounds = new T.Box3().setFromPoints(path.getSpacedPoints(320)).expandByScalar(90)
@@ -86,8 +95,9 @@ get('#full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 
 const crosswindSurfer = view === 'crosswind-surfer'
-const board = boards[crosswindSurfer ? 'crosswind' : (view ?? '')]
-const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : surfView ? 'Girl surfing' : baseView ? 'Girl base' : 'Buoy', banditOlive ? 'Bandit + Olive-07' : crosswindSurfer ? 'Crosswind + surfer' : (board?.title ?? 'Olive-07')]
+const violetCrosswind = view === 'violet-crosswind'
+const board = boards[crosswindSurfer || violetCrosswind ? 'crosswind' : (view ?? '')]
+const modes = ['Free fly', 'Map', 'Rider', 'Dive', 'Lap', boardView ? 'Board' : surfView ? 'Girl surfing' : baseView ? 'Girl base' : banditView ? 'Bandit T-pose' : violetView ? 'Violet Ray T-pose' : 'Buoy', banditOlive ? 'Bandit + Olive-07' : crosswindSurfer ? 'Crosswind + surfer' : violetCrosswind ? 'Violet Ray + Crosswind' : (board?.title ?? 'Olive-07')]
 const touch = matchMedia('(pointer: coarse)').matches
 let mode = 0,
   progress = 0,
@@ -118,7 +128,7 @@ function placeLap() {
   yaw = camera.rotation.y
   pitch = -0.035
 }
-const modelMode = view === 'olive' || banditOlive || board ? 6 : boardView || baseView || view === 'buoy' ? 5 : -1
+const modelMode = view === 'olive' || banditOlive || board ? 6 : boardView || baseView || banditView || violetView || view === 'buoy' ? 5 : -1
 const buttons = modes.map((name, i) => {
   const btn = document.createElement('button')
   btn.hidden = i >= 5 && i !== modelMode
@@ -167,10 +177,12 @@ function select(i: number, reset = true) {
       const kind = kindOf(i)
       if (!studios[i]) {
         const inspect =
-          kind === 'olive' ? (board ? inspectBoard(renderer, homeCamera, board, crosswindSurfer ? { rider: createSurfer(true), x: 0.1465, ratio: 1.1 } : undefined) : inspectArmed(renderer, homeCamera, banditOlive))
+          kind === 'olive' ? (board ? inspectBoard(renderer, homeCamera, board, crosswindSurfer ? { rider: createSurfer(true), x: 0.1465, ratio: 1.1 } : violetCrosswind ? { rider: createViolet(renderer), x: 0.1465, ratio: 1.8, focus: 0.78, looks: true } : undefined) : inspectArmed(renderer, homeCamera, banditOlive))
           : boardView ? inspectOlive07(renderer, homeCamera, boardLoadout)
           : kind === 'girl-surfing' ? inspectGirlSurfing(renderer, homeCamera)
           : kind === 'girl-base' ? inspectGirlBase(renderer, homeCamera)
+          : kind === 'bandit' ? inspectTpose(renderer, homeCamera, bandit)
+          : kind === 'violet' ? inspectTpose(renderer, homeCamera, violet)
           : inspectBuoy(renderer, homeCamera)
         studios[i] = (time) => inspect(homeDistance, yaw, pitch, time)
       }
@@ -181,8 +193,11 @@ function select(i: number, reset = true) {
         buoy: [56, 0.3, -0.3],
         'girl-base': [6.8, 0.45, -0.06],
         'girl-surfing': [6.8, 0.45, -0.06],
+        bandit: [5.5, Math.PI / 2, -0.07],
+        violet: [5.5, Math.PI / 2, -0.07],
       }[kind as 'buoy']
       if (crosswindSurfer) homeDistance = 5.6
+      if (violetCrosswind) [homeDistance, yaw, pitch] = [6, -0.5, -0.16]
       if (banditOlive) [homeDistance, yaw, pitch] = [5.4, -2.42, -0.24]
     }
   }
@@ -206,6 +221,8 @@ function select(i: number, reset = true) {
   ])[mode]
 }
 select(Math.max(modelMode, 0))
+const spinSpeed = createSpin(view)
+createOutline(view, camera, homeCamera)
 const keys = new Set<string>()
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
@@ -350,6 +367,7 @@ function frame(now: number) {
   const dt = Math.min(0.075, (now - last) / 1000)
   last = now
   if (mode >= 5) {
+    if (!pointers.size) yaw += dt * spinSpeed()
     studios[mode](time)
     return
   }

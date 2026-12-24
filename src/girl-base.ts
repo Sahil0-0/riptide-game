@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { comic } from './boards/comic-live.js'
 import baseUrl from '../assets/characters/girl-base/Girl_Base_Tpose_clean.glb?url'
 
-export const palette = { f1: '#ff3d9a', f2: '#19c8ff', f3: '#ffdc40' }
+export const palette = 'energy'
 export const focus = new T.Vector3(0, 0.93, 0)
 const halftoneScale = 3.2
 const dotPixels = '6'

@@ -1,18 +1,17 @@
 import * as T from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { comic, joinComicOutlines } from './boards/comic-live.js'
-import banditUrl from '../assets/characters/bandit/bandit_rigged_animated.glb?url'
+import { banditFace, loadBandit } from './bandit'
+import { createBanditLean } from './bandit-lean'
+import { addCharacterLooks, dressCharacter } from './character-looks'
 import { footPadCenters, footPadTop } from './olive-07-model'
 
 const samples = 32
 const standingHeight = 3.1 / 1.8
 const up = new T.Vector3(0, 1, 0)
 
-type Balance = { pitch: number; roll: number; heave: number }
+type Balance = { pitch: number; roll: number; heave: number; yaw?: number; drift?: number; surge?: number; boost?: number }
 type Foot = { center: T.Vector3; lowest: number }
 
-export function createBanditRide(onFit: (boardScale: number, riderHeight: number) => void) {
+export function createBanditRide(renderer: T.WebGLRenderer, onFit: (boardScale: number, riderHeight: number) => void) {
   const group = new T.Group()
   group.name = 'Bandit'
   const neutral = new T.Vector3()
@@ -20,6 +19,7 @@ export function createBanditRide(onFit: (boardScale: number, riderHeight: number
   const balance: Balance = { pitch: 0, roll: 0, heave: 0 }
   let mixer: T.AnimationMixer | undefined
   let massCenter: (() => T.Vector3) | undefined
+  let lean: ReturnType<typeof createBanditLean> | undefined
   let clipDuration = 1, phase = 0, last = -1, playing = true, dirty = true
   let riderScale = 1, stanceYaw = 0
 
@@ -75,7 +75,7 @@ export function createBanditRide(onFit: (boardScale: number, riderHeight: number
     return { center, lowest }
   }
 
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(banditUrl, (gltf) => {
+  loadBandit((gltf) => {
     const body = gltf.scene.getObjectByProperty('type', 'SkinnedMesh') as T.SkinnedMesh | undefined
     const clip = gltf.animations[0]
     const hips = body?.skeleton.bones.find((bone) => bone.name.endsWith('Hips'))
@@ -122,21 +122,18 @@ export function createBanditRide(onFit: (boardScale: number, riderHeight: number
     group.position.set((nose + tail) * boardScale / 2 - center.x, footPadTop * boardScale - lowest * riderScale, -center.z)
     mixer.setTime(0)
     group.updateMatrixWorld(true)
-    comic(T, gltf.scene, {
-      palette: 'energy',
-      character: { faceLighting: { center: [0.016, 0.89, 0], radius: [0.085, 0.066, 0.078] } },
-    })
-    joinComicOutlines(T, gltf.scene, 2, 3)
+    const maps = dressCharacter(gltf.scene, banditFace)
     gltf.scene.traverse((object) => {
       if (!(object instanceof T.Mesh)) return
-      object.frustumCulled = false
       if (!object.userData.comic || (object.material as T.Material).side === T.BackSide) object.layers.enable(7)
     })
+    addCharacterLooks(renderer, gltf.scene, maps, banditFace)
+    lean = createBanditLean(gltf.scene, group)
     onFit(boardScale, standingHeight)
     play.disabled = false
     scrub.disabled = false
     play.textContent = 'Pause'
-  }, undefined, () => { play.textContent = 'Motion unavailable' })
+  }, () => { play.textContent = 'Motion unavailable' })
 
   return {
     group,
@@ -144,6 +141,7 @@ export function createBanditRide(onFit: (boardScale: number, riderHeight: number
       const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, time - last))
       last = time
       if (!mixer || !massCenter) return balance
+      lean?.restore()
       if (playing) {
         phase = (phase + dt) % clipDuration
         dirty = true
@@ -158,7 +156,8 @@ export function createBanditRide(onFit: (boardScale: number, riderHeight: number
         scrub.value = String(Math.round(phase / clipDuration * 1000))
         dirty = false
       }
-      return balance
+      const turn = lean?.apply(dt)
+      return turn ? { ...balance, ...turn, roll: balance.roll + turn.roll } : balance
     },
   }
 }

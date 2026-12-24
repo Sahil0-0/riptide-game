@@ -4,6 +4,7 @@ import { surfaceHeight, swellShader, waves } from '../swell'
 import { createWaterFX } from '../water-lab/water-fx'
 import { dress } from './look'
 import type { Surfer } from '../girl-surfing'
+import { addBoardLooks } from './board-looks'
 
 type Finish = { flat?: boolean; glow?: number }
 export type Board = {
@@ -45,7 +46,7 @@ function controls(onFlip: () => boolean, onJets: () => boolean) {
   document.body.append(bar)
 }
 
-export function inspectBoard(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, spec: Board, surfer?: { rider: Surfer; x: number; ratio: number }) {
+export function inspectBoard(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, spec: Board, surfer?: { rider: Surfer; x: number; ratio: number; focus?: number; looks?: boolean }) {
   const scene = new T.Scene()
   scene.fog = new T.Fog(0x96a4ee, 470, 2300)
   const water = ocean(scene, { sites: [], poses: [], scale: 1, update() {} }, renderer)
@@ -65,7 +66,11 @@ export function inspectBoard(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
   const { board, floating, bones, uniforms } = dress(T, spec)
   const k = surfer ? (surfer.ratio * surfer.rider.height) / new T.Box3().setFromObject(board).getSize(new T.Vector3()).x : 1
   board.scale.setScalar(k)
+  board.rotation.order = 'YXZ'
+  const deck = new T.Box3().setFromObject(board)
+  const pivot = (surfer?.x ?? 0) * k - 0.23
   scene.add(board)
+  if (surfer?.looks) addBoardLooks(board, uniforms, spec.jet)
   const holder = new T.Group()
   if (surfer) {
     scene.add(holder)
@@ -101,7 +106,9 @@ export function inspectBoard(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
   controls(() => (flipped = !flipped), () => (spooled = !spooled))
 
   const focus = new T.Vector3()
-  let last = 0, nextRing = 0
+  const hull = new T.Box3()
+  const hover = 0.08
+  let last = 0, nextRing = 0, nextWake = 0, boosting = false
   return (distance: number, yaw: number, pitch: number, time: number) => {
     const dt = last ? Math.min(0.05, time - last) : 0
     last = time
@@ -111,24 +118,73 @@ export function inspectBoard(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     board.position.y = samples.reduce((a, b) => a + b) / samples.length + (spec.clearance - spec.outlet + 0.45 * flipT) * k
     floating.position.y = 0.012 * Math.sin(time * 1.7)
     board.rotation.set(flipT * -2.35, 0, Math.atan2(tail - nose, (spec.lift[spec.lift.length - 1] - spec.lift[0]) * k) * (1 - flipT))
-    proxy.position.copy(board.position)
+    board.position.x = 0
+    board.position.z = 0
     holder.position.copy(board.position)
     holder.quaternion.copy(board.quaternion)
-    surfer?.rider.update(time, T.MathUtils.clamp(0.5 + (0.5 * lift(time)) / limit, 0, 1))
+    const motion = surfer?.rider.update(time, T.MathUtils.clamp(0.5 + (0.5 * lift(time)) / limit, 0, 1))
     if (surfer) surfer.rider.group.visible = flipT < 0.02
+    const surface = (x: number, z: number) => surfaceHeight(x, z, time)
+    const upright = 1 - flipT
+    const turn = (motion?.yaw ?? 0) * upright
+    const boost = (motion?.boost ?? 0) * upright
+    if (motion) {
+      board.position.x = pivot * (1 - Math.cos(turn)) - motion.surge * upright
+      board.position.z = pivot * Math.sin(turn)
+      board.rotation.x += motion.roll * upright
+      board.rotation.y = turn
+      board.updateMatrixWorld(true)
+      if (upright > 0.98) {
+        hull.setFromObject(board)
+        const swell = Math.max(...[0, 0.25, 0.5, 0.75, 1].map((t) => {
+          const at = board.localToWorld(new T.Vector3(T.MathUtils.lerp(deck.min.x, deck.max.x, t) / k, 0, 0))
+          return surface(at.x, at.z)
+        }))
+        const rise = swell + hover - hull.min.y
+        if (rise > 0) board.position.y += rise
+      }
+      holder.position.copy(board.position)
+      holder.quaternion.copy(board.quaternion)
+      board.updateMatrixWorld(true)
+    }
+    const slip = (motion?.drift ?? 0) * upright
+    if (Math.abs(slip) > 0.3) {
+      const outer = -Math.sign(slip)
+      const away = new T.Vector3(0, 0, outer).applyAxisAngle(new T.Vector3(0, 1, 0), turn)
+      for (let i = 0; i < Math.round(Math.min(1, Math.abs(slip)) * 22); i++) {
+        const along = surfer!.x * k + Math.random() * (deck.max.x - surfer!.x * k)
+        const from = board.localToWorld(new T.Vector3(along / k, 0, outer * deck.max.z * 0.8 / k))
+        from.y = surface(from.x, from.z)
+        const speed = 0.7 + Math.random() * 1.1
+        fx.spray(from.x, from.y + 0.02, from.z, away.x * speed + 0.6 + Math.random(), 1.6 + Math.random() * 1.9, away.z * speed, 0.022 + Math.random() * 0.032)
+        if (i === 0 && time >= nextWake) fx.ripple(from.x, from.z, 0.05)
+      }
+    }
+    if (time >= nextWake) nextWake = time + 0.09
+    if (boost > 0 && !boosting) {
+      const tail = board.localToWorld(new T.Vector3(deck.max.x / k, -0.1 / k, 0))
+      for (const side of [0.4, -0.4]) {
+        for (let i = 0; i < 24; i++) {
+          fx.spray(tail.x + (Math.random() - 0.5) * 0.08, tail.y + 0.02, tail.z + (Math.random() - 0.5) * 0.08,
+            2.6 * (0.6 + Math.random()), 0.5 + Math.random() * 1.1, side * (0.3 + Math.random() * 0.9), 0.018 * (0.6 + Math.random() * 0.8))
+        }
+      }
+    }
+    boosting = boost > 0
+    proxy.position.copy(board.position)
     proxy.quaternion.copy(board.quaternion)
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.4)
     uniforms.lamp.value = pulse
     const jetTarget = spooled ? 0.86 + 0.09 * Math.sin(time * 16) : 0
-    uniforms.jet.value = T.MathUtils.damp(uniforms.jet.value, jetTarget, 4, dt)
-    glow.strength = 0.5 + 0.25 * pulse
+    uniforms.jet.value = T.MathUtils.damp(uniforms.jet.value, Math.max(jetTarget, Math.min(1, boost * 1.6)), boost > 0 ? 14 : 4, dt)
+    glow.strength = 0.5 + 0.25 * pulse + boost * 0.8
     const loose = 1 - 0.8 * uniforms.jet.value
     bones.forEach((bone, i) => {
       bone.rotation.y = loose * (0.012 + 0.0055 * i) * Math.sin(time * 1.9 - i * 0.5)
       bone.rotation.z = loose * 0.011 * Math.sin(time * 1.1 - i * 0.35)
     })
 
-    focus.y = board.position.y + (surfer ? 0.3 : 0)
+    focus.y = board.position.y + (surfer ? (surfer.focus ?? 0.3) : 0)
     camera.position.setFromSphericalCoords(distance, Math.PI / 2 + pitch, yaw).add(focus)
     camera.position.y = Math.max(camera.position.y, surfaceHeight(camera.position.x, camera.position.z, time) + 0.08)
     camera.lookAt(focus)

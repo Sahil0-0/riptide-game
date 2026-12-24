@@ -1,5 +1,7 @@
 import type * as T from 'three'
 
+export const FRINGE_LAYER: number
+
 export function comic(
   three: typeof T,
   root: T.Object3D,

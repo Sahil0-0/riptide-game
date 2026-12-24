@@ -6,10 +6,13 @@ import { buildOlive07, liftDucts, outletHeight } from './olive-07-model'
 import { surfaceHeight, swellShader, waves } from './swell'
 import { createWaterFX } from './water-lab/water-fx'
 import { createBanditRide } from './bandit-riding'
-import { joinComicOutlines } from './boards/comic-live.js'
+import { FRINGE_LAYER, joinComicOutlines } from './boards/comic-live.js'
+import { addLooks } from './looks'
+import { surfaces } from './look-shaders'
 
 const clearance = 0.42
 
+const thinStroke = stroke.replace('3.1*px', '2.*px')
 const comicToon = toon.replace('smoothstep(.965,.98,d)', '0.')
 
 type V3 = [number, number, number]
@@ -149,7 +152,7 @@ function inkMaterial(shared: Shared) {
     uniforms: { ...shared },
     vertexShader: `
       uniform float px;
-      ${stroke}
+      ${thinStroke}
       void main(){
         gl_Position=inked(modelViewMatrix*vec4(position,1.),normalMatrix*normal);
       }`,
@@ -165,7 +168,7 @@ function fringeMaterial(shared: Shared, color: string, x: number, y: number) {
     uniforms: { ...shared, ink: { value: new T.Color(color).convertLinearToSRGB() }, shift: { value: new T.Vector2(x, y) } },
     vertexShader: `
       uniform float px; uniform vec2 shift;
-      ${stroke}
+      ${thinStroke}
       void main(){
         gl_Position=inked(modelViewMatrix*vec4(position,1.),normalMatrix*normal);
         gl_Position.xy+=shift*px*2./res*gl_Position.w;
@@ -174,7 +177,7 @@ function fringeMaterial(shared: Shared, color: string, x: number, y: number) {
   })
 }
 
-function buildBoard(shared: Shared, withRider = false) {
+export function buildBoard(shared: Shared, withRider = false) {
   const { body, shell } = finish(boardParts())
   const meshes = [new T.Mesh(body, bodyMaterial(shared)), new T.Mesh(shell, inkMaterial(shared))]
   meshes[1].userData.comicOutline = 3
@@ -186,13 +189,18 @@ function buildBoard(shared: Shared, withRider = false) {
   const fringes = ([['#20e4ff', 7, 3], ['#5b2fff', 4, 2], ['#a8b8ff', -4, -2]] as const).map(([color, x, y], i) => {
     const mesh = new T.Mesh(shell, fringeMaterial(shared, color, x, y))
     mesh.userData.comicOutline = i
+    mesh.layers.set(FRINGE_LAYER)
     if (withRider) mesh.material.depthTest = true
     mesh.renderOrder = 8 + i
     mesh.frustumCulled = false
     return mesh
   })
   const board = new T.Group().add(...fringes, ...meshes)
-  if (withRider) joinComicOutlines(T, board, 1, 3)
+  if (withRider) {
+    joinComicOutlines(T, board, 1, 3)
+    const toRest = new T.Matrix4().makeScale(0.45, 0.45, 0.45)
+    addLooks(board, () => surfaces({ toRest: { value: toRest }, lamp: shared.lamp, jet: shared.jet, jetColor: { value: new T.Vector3(1, 0.55, 0.17) } }, { BOARD: 1 }))
+  }
   return board
 }
 
@@ -249,7 +257,7 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
   const proxy = new T.Group().add(new T.Mesh(new T.BoxGeometry(3.1, 0.3, 1.3), new T.MeshBasicMaterial({ visible: false })))
   fx.add(proxy, { driven: true, glow })
   let boardScale = 1, riderHeight = 0
-  const bandit = withBandit ? createBanditRide((scale, height) => {
+  const bandit = withBandit ? createBanditRide(renderer, (scale, height) => {
     boardScale = scale
     riderHeight = height
     board.scale.setScalar(scale)
@@ -262,7 +270,16 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
   controls(() => (flipped = !flipped), () => (spooled = !spooled))
 
   const focus = new T.Vector3()
-  let last = 0, nextRing = 0
+  const hull = new T.Box3()
+  const hover = 0.08
+  let last = 0, nextRing = 0, nextWake = 0, boosting = false
+  ride.rotation.order = 'YXZ'
+  const splashAt = (at: T.Vector3, back: number, out: number, count: number, size: number) => {
+    for (let i = 0; i < count; i++) {
+      fx.spray(at.x + (Math.random() - 0.5) * 0.08, at.y + 0.02, at.z + (Math.random() - 0.5) * 0.08,
+        back * (0.6 + Math.random()), 0.5 + Math.random() * 1.1, out * (0.3 + Math.random() * 0.9), size * (0.6 + Math.random() * 0.8))
+    }
+  }
   return (distance: number, yaw: number, pitch: number, time: number) => {
     const dt = last ? Math.min(0.05, time - last) : 0
     last = time
@@ -270,18 +287,53 @@ export function inspectArmed(renderer: T.WebGLRenderer, camera: T.PerspectiveCam
     const [nose, tail] = liftDucts.map((x) => fx.height(x * boardScale, 0, time))
     const balance = bandit?.update(time)
     const upright = 1 - flipT
+    const turn = (balance?.yaw ?? 0) * upright
+    const pivot = 0.4 * boardScale
     ride.position.y = (nose + tail) / 2 + clearance - outletHeight * boardScale + 0.45 * flipT + (balance?.heave ?? 0) * upright
-    ride.rotation.set(flipT * -2.35 + (balance?.roll ?? 0) * upright, 0,
+    ride.position.x = pivot * (Math.cos(turn) - 1) - (balance?.surge ?? 0) * upright
+    ride.position.z = -pivot * Math.sin(turn)
+    ride.rotation.set(flipT * -2.35 + (balance?.roll ?? 0) * upright, turn,
       (Math.atan2(tail - nose, (liftDucts[1] - liftDucts[0]) * boardScale) + (balance?.pitch ?? 0)) * upright)
     if (bandit) bandit.group.visible = flipT < 0.02
+    ride.updateMatrixWorld(true)
+    const surface = (x: number, z: number) => surfaceHeight(x, z, time)
+    if (upright > 0.98) {
+      hull.setFromObject(board)
+      const swell = Math.max(...[-1.2, -0.6, 0, 0.6, 1.2].map((x) => surface(ride.position.x + x * boardScale, ride.position.z)))
+      const rise = swell + hover - hull.min.y
+      if (rise > 0) {
+        ride.position.y += rise
+        ride.updateMatrixWorld(true)
+      }
+    }
+    const slip = (balance?.drift ?? 0) * upright
+    if (Math.abs(slip) > 0.3) {
+      const outer = -Math.sign(slip)
+      const away = new T.Vector3(0, 0, outer).applyAxisAngle(new T.Vector3(0, 1, 0), turn)
+      for (let i = 0; i < Math.round(Math.min(1, Math.abs(slip)) * 22); i++) {
+        const from = ride.localToWorld(new T.Vector3((0.3 + Math.random() * 1.2) * boardScale, 0, outer * 0.4 * boardScale))
+        from.y = surface(from.x, from.z)
+        const speed = 0.7 + Math.random() * 1.1
+        fx.spray(from.x, from.y + 0.02, from.z, away.x * speed + 0.6 + Math.random(), 1.6 + Math.random() * 1.9, away.z * speed, 0.022 + Math.random() * 0.032)
+        if (i === 0 && time >= nextWake) fx.ripple(from.x, from.z, 0.05)
+      }
+    }
+    if (time >= nextWake) nextWake = time + 0.09
+    const boost = (balance?.boost ?? 0) * upright
+    if (boost > 0 && !boosting) {
+      const tail = ride.localToWorld(new T.Vector3(1.5 * boardScale, -0.2 * boardScale, 0))
+      splashAt(tail, 2.6, 0.4, 24, 0.018)
+      splashAt(tail, 2.6, -0.4, 24, 0.018)
+    }
+    boosting = boost > 0
     proxy.position.copy(ride.position)
     proxy.quaternion.copy(ride.quaternion)
     scene.userData.waterSources = [new T.Vector4(ride.position.x, ride.position.z, 1.25 * boardScale, 0.85 * upright)]
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.4)
     shared.lamp.value = pulse
     const jetTarget = spooled ? 0.86 + 0.09 * Math.sin(time * 16) : 0
-    shared.jet.value = T.MathUtils.damp(shared.jet.value, jetTarget, 4, dt)
-    glow.strength = 0.5 + 0.25 * pulse
+    shared.jet.value = T.MathUtils.damp(shared.jet.value, Math.max(jetTarget, Math.min(1, boost * 1.6)), boost > 0 ? 14 : 4, dt)
+    glow.strength = 0.5 + 0.25 * pulse + boost * 0.8
     shared.px.value = renderer.getPixelRatio()
     renderer.getDrawingBufferSize(shared.res.value)
 
